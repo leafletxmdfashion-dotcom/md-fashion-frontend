@@ -22,16 +22,16 @@ test("an owner creates a custom role, invites staff with it, and they see only w
 
   const editor = page.getByRole("region", { name: "Fabric Clerk permissions" });
   const fabric = editor.getByRole("group", { name: "Fabric" });
-  await expect(fabric.getByRole("checkbox", { name: /^View Purchases/ })).toBeChecked();
+  await expect(fabric.getByRole("switch", { name: /^View Purchases/ })).toBeChecked();
   // Store keepers handle fabric only: no cutting, stitching or workers.
   for (const group of ["Cutting", "Stitching", "Staff & Karigar"]) {
     await editor
       .getByRole("group", { name: group })
-      .getByRole("checkbox", { name: /^View / })
+      .getByRole("switch", { name: /^View / })
       .click();
     await expect(editor.getByRole("checkbox", { name: `All ${group} permissions` })).not.toBeChecked();
   }
-  await fabric.getByRole("checkbox", { name: /^Add purchases/ }).click();
+  await fabric.getByRole("switch", { name: /^Add purchases/ }).click();
   await editor.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("Fabric Clerk saved")).toBeVisible();
 

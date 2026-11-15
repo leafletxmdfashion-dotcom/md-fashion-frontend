@@ -35,6 +35,8 @@ test("an admin adds a karigar with a phone login; they change the password and s
   await expect(details).toContainText("98111 22333");
   await expect(details).toContainText("handover phrase 2026");
   await done.getByRole("button", { name: "Done" }).click();
+  // The list is paged; other specs add many people, so find her by name.
+  await page.getByRole("searchbox", { name: "Search staff and karigars" }).fill("Mina");
   await expect(page.getByRole("row", { name: /Mina Phone/ })).toContainText("login 9811122333");
 
   const context = await browser.newContext();

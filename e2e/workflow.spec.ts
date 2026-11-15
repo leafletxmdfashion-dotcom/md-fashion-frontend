@@ -65,8 +65,9 @@ test("admin runs a lot from cutting to dispatch and pays the people", async ({ p
   const ram = await person("Ram Tailor", "TAILOR");
   const sita = await person("Sita Tailor", "TAILOR");
 
-  await person("Puja Packer", "PACKER", 2);
-  await api(page, "/api/v1/jogadi", {
+  const puja = await person("Puja Packer", "PACKER", 2);
+  await api(page, "/api/v1/teams", { kind: "PACKING", name: "Puja Packing", members: [{ karigarId: puja }] });
+  await api(page, "/api/v1/teams", {
     name: "Ram Jogadi",
     members: [{ karigarId: ram }, { karigarId: sita }],
   });
@@ -75,6 +76,8 @@ test("admin runs a lot from cutting to dispatch and pays the people", async ({ p
   await page.goto("/karigar");
   await expect(page.getByRole("heading", { name: "Staff & Karigar" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Login accounts" })).toBeVisible();
+  // The list is paged; other specs add many people, so find Ram by name.
+  await page.getByRole("searchbox", { name: "Search staff and karigars" }).fill("Ram Tailor");
   await page.getByRole("row", { name: /Ram Tailor/ }).click();
 
   const edit = page.getByRole("dialog", { name: "Edit Ram Tailor" });
@@ -150,7 +153,7 @@ test("admin runs a lot from cutting to dispatch and pays the people", async ({ p
   await expect(page.getByText(/SR-\d{4}: 31 pcs Good/)).toBeVisible();
   await page.keyboard.press("Escape");
 
-  // 4 · Packing: Good pieces are waiting with no transfer step; the packer is paid per piece.
+  // 4 · Packing: Good pieces are waiting with no transfer step; the packing team is paid per piece.
   await page.goto("/packing");
   await expect(page.getByRole("button", { name: /Waiting to pack/ })).toBeVisible();
 
@@ -162,17 +165,18 @@ test("admin runs a lot from cutting to dispatch and pays the people", async ({ p
 
   const pack = page.getByRole("dialog", { name: "Pack pieces" });
 
-  await pack.getByLabel("Packed by").click();
-  await page.getByRole("option", { name: /Puja Packer/ }).click();
+  await pack.getByLabel("Packing team").click();
+  await page.getByRole("option", { name: /Puja Packing/ }).click();
+  await pack.getByLabel("Rate per piece").fill("2");
   await pack.getByRole("button", { name: "Pack all waiting" }).click();
-  await expect(pack.getByText(/Paid per piece: 31 pcs × Rs 2\.00/)).toBeVisible();
+  await expect(pack.getByText(/31 pcs × Rs 2\.00/)).toBeVisible();
   await expect(pack.getByText("Rs 62.00")).toBeVisible();
   await pack.getByRole("button", { name: "Record packing" }).click();
-  await expect(page.getByText(/PK-\d{4}: 31 pcs packed by Puja Packer, earns Rs 62\.00/)).toBeVisible();
+  await expect(page.getByText(/PK-\d{4}: 31 pcs packed by Puja Packing, earns Rs 62\.00/)).toBeVisible();
   await expect(page.getByRole("row", { name: /FL-1/ })).toHaveCount(0);
 
-  await page.getByRole("tab", { name: "By packer" }).click();
-  await expect(page.getByRole("row", { name: /Puja Packer/ })).toContainText("Rs 62.00");
+  await page.getByRole("tab", { name: "By team" }).click();
+  await expect(page.getByRole("row", { name: /Puja Packing/ })).toContainText("Rs 62.00");
   await page.getByRole("tab", { name: "By item & size" }).click();
   await expect(page.getByRole("row", { name: /Flow Trouser/ }).first()).toBeVisible();
 
@@ -199,15 +203,16 @@ test("admin runs a lot from cutting to dispatch and pays the people", async ({ p
   await page.getByRole("tab", { name: "Dispatches" }).click();
   await expect(page.getByRole("row", { name: /Sharma Traders/ })).toContainText("CH-1");
 
-  // 6 · Finished goods: the lot from cutting to packing, and the item's totals.
-  await page.goto("/finished-goods");
+  // 6 · The item's own page: every lot together, stock by size, and the lot from cutting to packing.
+  await page.getByRole("tab", { name: "Items" }).click();
+  await page.getByRole("link", { name: "Flow Trouser" }).click();
+  await expect(page.getByRole("heading", { name: "Flow Trouser" })).toBeVisible();
+  await expect(page.getByRole("main")).toContainText(/In godown\s*26/);
 
   const lotRow = page.getByRole("row", { name: /FL-1/ });
 
-  await expect(lotRow).toContainText("Flow Trouser");
   await expect(lotRow).toContainText("Finished");
-  await page.getByRole("tab", { name: "By item" }).click();
-  await expect(page.getByRole("row", { name: /Flow Trouser/ })).toContainText(/32\s*31\s*1\s*31\s*5\s*26/);
+  await expect(page.getByRole("list", { name: "Stock by size" })).toContainText("Size M");
 
   // 7 · Payments: Puja is owed her packing pay (green); paying and lending more turns it red.
   await page.goto("/karigar/payments");

@@ -60,15 +60,16 @@ test("Jogadi team, issue cut pieces, receive Good/Rework/Reject, pay the team an
   });
 
   // 1 · A Jogadi team of two, splitting equally.
-  await page.goto("/jogadi");
-  await page.getByRole("button", { name: "New team" }).click();
-  const teamForm = page.getByRole("dialog", { name: "New Jogadi team" });
+  await page.goto("/teams");
+  await page.getByRole("button", { name: "New team" }).first().click();
+  const teamForm = page.getByRole("dialog", { name: "New team" });
+  await expect(teamForm.getByRole("radio", { name: /Jogadi/ })).toHaveAttribute("aria-checked", "true");
   await teamForm.getByLabel("Team name").fill("Asha Jogadi");
-  await teamForm.getByLabel("Member 1", { exact: true }).click();
+  await teamForm.getByLabel("Add a member").fill("Asha");
   await page.getByRole("option", { name: /Asha Tailor/ }).click();
-  await teamForm.getByRole("button", { name: "Add member" }).click();
-  await teamForm.getByLabel("Member 2", { exact: true }).click();
+  await teamForm.getByLabel("Add a member").fill("Bina");
   await page.getByRole("option", { name: /Bina Tailor/ }).click();
+  await expect(teamForm.getByRole("list", { name: "Members" })).toContainText("Bina Tailor");
   await teamForm.getByRole("button", { name: "Create team" }).click();
   await expect(page.getByText(/Asha Jogadi \(JG-\d{3}\) created/)).toBeVisible();
 
@@ -186,8 +187,8 @@ test("one lot divided between two Jogadi teams in a single issue", async ({ page
     const two = (
       await post("/api/v1/karigars", { name: "Hira Tailor", category: "TAILOR", payMode: "PER_PIECE", payRate: 0 })
     ).data.karigar!;
-    await post("/api/v1/jogadi", { name: "Gita Jogadi", members: [{ karigarId: one.id }] });
-    await post("/api/v1/jogadi", { name: "Hira Jogadi", members: [{ karigarId: two.id }] });
+    await post("/api/v1/teams", { name: "Gita Jogadi", members: [{ karigarId: one.id }] });
+    await post("/api/v1/teams", { name: "Hira Jogadi", members: [{ karigarId: two.id }] });
     const created = await post("/api/v1/production-lots", {
       lotNumber: "DIV-LOT",
       article: { name: "Divide Tee" },
