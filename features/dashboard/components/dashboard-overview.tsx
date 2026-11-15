@@ -1,369 +1,986 @@
 "use client";
 
-import { format, startOfMonth } from "date-fns";
 import {
+  AlertTriangle,
+  ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
-  Ban,
+  Boxes,
   CheckCircle2,
-  Layers,
+  ClipboardList,
+  FileClock,
+  Minus,
+  Package,
   PackagePlus,
-  PackageX,
-  Plus,
-  Receipt,
-  RotateCcw,
+  RefreshCw,
+  Scissors,
   Shirt,
+  Truck,
   Wallet,
+  Warehouse,
 } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useState } from "react";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import { Page } from "@/components/page-header";
-import { StatCard, StatCardSkeleton } from "@/components/stat-card";
 import { EmptyState, ErrorState } from "@/components/states";
+import { StatusChip } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Skeleton } from "@/components/ui/skeleton";
-import { navigation } from "@/config/navigation";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
-import { filterNavigation, hasPermission } from "@/features/auth/lib/permissions";
+import { hasPermission } from "@/features/auth/lib/permissions";
 import { InwardFormDialog } from "@/features/fabric/components/inward-form-dialog";
-import { useIssues, useRejects, useRework } from "@/features/stitching/hooks/use-stitching";
-import { useFabricList, useInwards } from "@/features/fabric/hooks/use-fabric";
-import { formatDate, formatMoney, formatQty, inwardNumber } from "@/features/fabric/lib/format";
+import { formatQty, todayISO } from "@/features/fabric/lib/format";
+import { moneyText } from "@/features/production/lib/format";
+import { useUrlFilters } from "@/hooks/use-url-filters";
 import { cn } from "@/lib/utils";
+
+import { useDashboard, type Dashboard, type Flow, type Ranked } from "../dashboard.api";
+
+/** One fixed colour per flow, in the validated order (globals.css --viz-*): colour follows the flow. */
+const FLOW: Record<Flow, { label: string; color: string; icon: typeof Scissors; href: string; verb: string }> = {
+  cut: { label: "Cut", color: "var(--viz-1)", icon: Scissors, href: "/cutting", verb: "pieces cut" },
+  good: { label: "Stitched Good", color: "var(--viz-2)", icon: Shirt, href: "/stitching", verb: "Good from stitching" },
+  packed: { label: "Packed", color: "var(--viz-3)", icon: Package, href: "/packing", verb: "pieces packed" },
+  dispatched: {
+    label: "Dispatched",
+    color: "var(--viz-4)",
+    icon: Truck,
+    href: "/godown?tab=dispatches",
+    verb: "pieces sent out",
+  },
+};
+
+const FLOWS = Object.keys(FLOW) as Flow[];
+
+const n = (value: number) => value.toLocaleString("en-IN");
 
 function greeting(hour: number) {
   if (hour < 12) return "Good morning";
+
   if (hour < 18) return "Good afternoon";
+
   return "Good evening";
 }
 
-function Panel({
-  id,
+// ---------- period filter ----------
+
+const PRESETS = [
+  { value: "7", label: "7 days" },
+  { value: "30", label: "30 days" },
+  { value: "90", label: "90 days" },
+  { value: "month", label: "This month" },
+  { value: "year", label: "This year" },
+  { value: "custom", label: "Custom" },
+] as const;
+
+type Preset = (typeof PRESETS)[number]["value"];
+
+const shift = (date: string, days: number) =>
+  new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+function rangeOf(preset: Preset, from: string, to: string): { from: string; to: string } {
+  const today = todayISO();
+
+  switch (preset) {
+    case "7":
+      return { from: shift(today, -6), to: today };
+    case "90":
+      return { from: shift(today, -89), to: today };
+    case "month":
+      return { from: `${today.slice(0, 8)}01`, to: today };
+    case "year":
+      return { from: `${today.slice(0, 5)}01-01`, to: today };
+    case "custom":
+      return from && to && from <= to ? { from, to } : { from: shift(today, -29), to: today };
+    default:
+      return { from: shift(today, -29), to: today };
+  }
+}
+
+const dayLabel = (date: string) =>
+  new Date(`${date}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+
+// ---------- small building blocks ----------
+
+function Card({
   title,
-  href,
-  linkLabel,
+  description,
+  action,
   children,
+  className,
 }: {
-  id?: string;
   title: string;
-  href: string;
-  linkLabel: string;
+  description?: string;
+  action?: React.ReactNode;
   children: React.ReactNode;
+  className?: string;
 }) {
   return (
-    <section id={id} className="flex min-w-0 scroll-mt-20 flex-col rounded-lg border bg-card">
-      <header className="flex items-center justify-between gap-3 border-b px-4 py-3 sm:px-5">
-        <h2 className="text-[15px] font-semibold">{title}</h2>
-        <Link href={href} className="inline-flex items-center gap-1 text-[13px] font-medium text-link hover:underline">
-          {linkLabel}
-          <ArrowRight className="size-3.5" aria-hidden />
-        </Link>
+    <section className={cn("flex min-w-0 flex-col rounded-lg border bg-card", className)} aria-label={title}>
+      <header className="flex flex-wrap items-start justify-between gap-2 px-4 pt-4 sm:px-5">
+        <div className="min-w-0">
+          <h2 className="text-[15px] font-semibold">{title}</h2>
+          {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
+        </div>
+        {action}
       </header>
-      <div className="flex-1">{children}</div>
+      <div className="flex-1 px-4 pt-3 pb-4 sm:px-5">{children}</div>
     </section>
   );
 }
 
-function ListSkeleton() {
+function CardLink({ href, children }: { href: string; children: React.ReactNode }) {
   return (
-    <ul aria-hidden className="divide-y">
-      {Array.from({ length: 5 }, (_, index) => (
-        <li key={index} className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5">
-          <div className="grid gap-1.5">
-            <Skeleton className="h-3.5 w-32" />
-            <Skeleton className="h-3 w-20 opacity-70" />
-          </div>
-          <div className="grid justify-items-end gap-1.5">
-            <Skeleton className="h-3.5 w-16" />
-            <Skeleton className="h-3 w-12 opacity-70" />
-          </div>
+    <Link href={href} className="inline-flex items-center gap-1 text-[13px] font-medium text-link hover:underline">
+      {children}
+      <ArrowRight className="size-3.5" aria-hidden />
+    </Link>
+  );
+}
+
+/** Change against the period before, as an arrow, a percentage and words. */
+function Delta({ now, before }: { now: number; before: number }) {
+  if (before === 0 && now === 0) return <span className="text-xs text-muted-foreground">No change</span>;
+
+  if (before === 0) return <span className="text-xs text-muted-foreground">New this period</span>;
+
+  const change = Math.round(((now - before) / before) * 100);
+  const Icon = change > 0 ? ArrowUpRight : change < 0 ? ArrowDownRight : Minus;
+
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-0.5 text-xs font-medium tabular-nums",
+        change > 0 ? "text-success" : change < 0 ? "text-destructive" : "text-muted-foreground",
+      )}
+      title={`${n(before)} in the period before`}
+    >
+      <Icon className="size-3.5" aria-hidden />
+      {change > 0 ? "+" : ""}
+      {change}%<span className="sr-only"> against the period before</span>
+    </span>
+  );
+}
+
+/** A tiny trend line under a KPI: the flow's own colour, no axes. */
+function Sparkline({ data, flow }: { data: { date: string; value: number }[]; flow: Flow }) {
+  return (
+    <div className="h-10" aria-hidden>
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={data} margin={{ top: 4, right: 0, bottom: 0, left: 0 }}>
+          <defs>
+            <linearGradient id={`spark-${flow}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={FLOW[flow].color} stopOpacity={0.28} />
+              <stop offset="100%" stopColor={FLOW[flow].color} stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          <Area
+            type="monotone"
+            dataKey="value"
+            stroke={FLOW[flow].color}
+            strokeWidth={1.75}
+            fill={`url(#spark-${flow})`}
+            animationDuration={700}
+          />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+function Kpi({ data, flow }: { data: NonNullable<Dashboard["flow"]>; flow: Flow }) {
+  const { label, icon: Icon, href, verb } = FLOW[flow];
+
+  return (
+    <Link
+      href={href}
+      className="group grid gap-1 rounded-lg border bg-card p-4 transition-colors outline-none hover:border-ring/40 focus-visible:ring-3 focus-visible:ring-ring/40"
+    >
+      <span className="flex items-center justify-between gap-2 text-[13px] font-medium text-muted-foreground">
+        <span className="flex items-center gap-2">
+          <span aria-hidden className="size-2 rounded-full" style={{ background: FLOW[flow].color }} />
+          {label}
+        </span>
+        <Icon className="size-4 opacity-70" aria-hidden />
+      </span>
+      <span className="flex items-baseline gap-2">
+        <span className="text-2xl font-semibold tabular-nums">{n(data.totals[flow])}</span>
+        <Delta now={data.totals[flow]} before={data.previous[flow]} />
+      </span>
+      <span className="text-xs text-muted-foreground">{verb}</span>
+      <Sparkline data={data.series.map((point) => ({ date: point.date, value: point[flow] }))} flow={flow} />
+    </Link>
+  );
+}
+
+interface TipProps {
+  active?: boolean;
+  label?: unknown;
+  payload?: readonly { dataKey?: unknown; name?: unknown; value?: unknown; color?: string }[];
+  bucket: string;
+}
+
+function FlowTooltip({ active, payload, label, bucket }: TipProps) {
+  if (!active || !payload?.length) return null;
+
+  return (
+    <div className="min-w-44 rounded-md border bg-popover px-3 py-2 text-xs shadow-md">
+      <p className="mb-1.5 font-medium">
+        {bucket === "week" ? `Week of ${dayLabel(String(label))}` : dayLabel(String(label))}
+      </p>
+      <ul className="grid gap-1">
+        {payload.map((entry) => (
+          <li key={String(entry.dataKey)} className="flex items-center justify-between gap-4">
+            <span className="flex items-center gap-1.5 text-muted-foreground">
+              <span aria-hidden className="size-2 rounded-full" style={{ background: entry.color }} />
+              {String(entry.name)}
+            </span>
+            <span className="font-medium text-foreground tabular-nums">{n(Number(entry.value))}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Pieces moved per day or week: one line per flow, crosshair tooltip, table view for exact numbers. */
+function FlowChart({ data, bucket }: { data: NonNullable<Dashboard["flow"]>; bucket: "day" | "week" }) {
+  const [hidden, setHidden] = useState<Set<Flow>>(new Set());
+  const [view, setView] = useState<"chart" | "table">("chart");
+  const shown = FLOWS.filter((flow) => !hidden.has(flow));
+  const empty = FLOWS.every((flow) => data.totals[flow] === 0);
+
+  const toggle = (flow: Flow) =>
+    setHidden((now) => {
+      const next = new Set(now);
+
+      if (next.has(flow)) next.delete(flow);
+      else next.add(flow);
+
+      return next;
+    });
+
+  return (
+    <Card
+      title="Production flow"
+      description={`Pieces per ${bucket}. Click a name to hide or show it.`}
+      className="lg:col-span-2"
+      action={
+        <SegmentedControl
+          aria-label="Show as"
+          value={view}
+          onValueChange={setView}
+          options={[
+            { value: "chart", label: "Chart" },
+            { value: "table", label: "Table" },
+          ]}
+        />
+      }
+    >
+      <ul className="mb-3 flex flex-wrap gap-2" aria-label="Flows">
+        {FLOWS.map((flow) => (
+          <li key={flow}>
+            <button
+              type="button"
+              aria-pressed={!hidden.has(flow)}
+              onClick={() => toggle(flow)}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-opacity hover:bg-muted",
+                hidden.has(flow) && "opacity-45",
+              )}
+            >
+              <span aria-hidden className="size-2 rounded-full" style={{ background: FLOW[flow].color }} />
+              {FLOW[flow].label}
+              <span className="font-semibold tabular-nums">{n(data.totals[flow])}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+
+      {empty ? (
+        <EmptyState
+          icon={ClipboardList}
+          title="Nothing moved in this period"
+          description="Pick a longer period, or post cutting, stitching or packing."
+        />
+      ) : view === "table" ? (
+        <div className="max-h-80 overflow-auto rounded-md border">
+          <table className="w-full text-[13px]">
+            <thead className="sticky top-0 bg-surface-subtle text-xs text-muted-foreground">
+              <tr>
+                <th className="px-3 py-2 text-left font-medium">{bucket === "week" ? "Week of" : "Day"}</th>
+                {FLOWS.map((flow) => (
+                  <th key={flow} className="px-3 py-2 text-right font-medium">
+                    {FLOW[flow].label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {[...data.series].reverse().map((point) => (
+                <tr key={point.date}>
+                  <td className="px-3 py-1.5">{dayLabel(point.date)}</td>
+                  {FLOWS.map((flow) => (
+                    <td key={flow} className="px-3 py-1.5 text-right tabular-nums">
+                      {n(point[flow])}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="h-72" role="img" aria-label="Pieces cut, stitched Good, packed and dispatched over time">
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart data={data.series} margin={{ top: 8, right: 8, bottom: 0, left: -12 }}>
+              <defs>
+                {FLOWS.map((flow) => (
+                  <linearGradient key={flow} id={`flow-${flow}`} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={FLOW[flow].color} stopOpacity={0.16} />
+                    <stop offset="100%" stopColor={FLOW[flow].color} stopOpacity={0} />
+                  </linearGradient>
+                ))}
+              </defs>
+              <CartesianGrid vertical={false} stroke="var(--viz-grid)" />
+              <XAxis
+                dataKey="date"
+                tickFormatter={dayLabel}
+                tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+                tickLine={false}
+                axisLine={false}
+                minTickGap={24}
+              />
+              <YAxis
+                tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+                tickLine={false}
+                axisLine={false}
+                allowDecimals={false}
+                width={48}
+                tickFormatter={(value: number) => n(value)}
+              />
+              <Tooltip
+                cursor={{ stroke: "var(--muted-foreground)", strokeDasharray: "3 3" }}
+                content={(props) => (
+                  <FlowTooltip active={props.active} label={props.label} payload={props.payload} bucket={bucket} />
+                )}
+              />
+              {shown.map((flow) => (
+                <Area
+                  key={flow}
+                  type="monotone"
+                  dataKey={flow}
+                  name={FLOW[flow].label}
+                  stroke={FLOW[flow].color}
+                  strokeWidth={2}
+                  fill={`url(#flow-${flow})`}
+                  dot={false}
+                  activeDot={{ r: 4, strokeWidth: 2, stroke: "var(--card)" }}
+                  animationDuration={800}
+                />
+              ))}
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/** Horizontal bars for a ranked list; widths animate in, name and value always visible. */
+function Bars({ rows, href, empty }: { rows: Ranked[]; href: (row: Ranked) => string; empty: string }) {
+  const max = Math.max(1, ...rows.map((row) => row.pieces));
+
+  if (rows.length === 0) return <p className="py-6 text-center text-[13px] text-muted-foreground">{empty}</p>;
+
+  return (
+    <ul className="grid gap-2.5">
+      {rows.map((row) => (
+        <li key={row.id}>
+          <Link
+            href={href(row)}
+            className="group grid gap-1 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/40"
+          >
+            <span className="flex items-baseline justify-between gap-3 text-[13px]">
+              <span className="truncate font-medium group-hover:underline">{row.name}</span>
+              <span className="shrink-0 text-muted-foreground tabular-nums">{n(row.pieces)} pcs</span>
+            </span>
+            <span className="h-2 overflow-hidden rounded-full bg-muted">
+              <span
+                className="viz-grow block h-full rounded-full"
+                style={{ width: `${(row.pieces / max) * 100}%`, background: "var(--viz-seq)" }}
+              />
+            </span>
+          </Link>
         </li>
       ))}
     </ul>
   );
 }
 
-/** Where the pieces are: with Jogadi teams, waiting for rework, rejected. */
-function ProductionSnapshot() {
-  const issues = useIssues({ page: 1, pageSize: 1 });
-  const rework = useRework({ page: 1, pageSize: 1 });
-  const rejects = useRejects({ page: 1, pageSize: 1 });
-
-  if (issues.isPending || rework.isPending || rejects.isPending) {
-    return (
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-3">
-        {Array.from({ length: 3 }, (_, index) => (
-          <StatCardSkeleton key={index} />
-        ))}
-      </div>
-    );
-  }
+/** Where every piece is right now, stage by stage, each a link to the page that moves it. */
+function Pipeline({ data }: { data: NonNullable<Dashboard["pipeline"]> }) {
+  const stages = [
+    { label: "Cut, waiting to issue", value: data.toIssue, href: "/stitching" },
+    { label: "With Jogadi teams", value: data.withTeams, href: "/stitching" },
+    { label: "In rework", value: data.inRework, href: "/rework" },
+    { label: "Good, waiting to pack", value: data.toPack, href: "/packing" },
+    { label: "In the godown", value: data.inGodown, href: "/godown" },
+  ];
+  const max = Math.max(1, ...stages.map((stage) => stage.value));
 
   return (
-    <div className="grid grid-cols-2 gap-3 xl:grid-cols-3">
-      <StatCard
-        label="With Jogadi teams"
-        icon={Shirt}
-        value={(issues.data?.summary.wip ?? 0).toLocaleString("en-IN")}
-        context={`pieces in ${issues.data?.summary.open ?? 0} open issue${issues.data?.summary.open === 1 ? "" : "s"}`}
-        href="/stitching?status=open"
-      />
-      <StatCard
-        label="Rework to fix"
-        icon={RotateCcw}
-        value={(rework.data?.pending ?? 0).toLocaleString("en-IN")}
-        tone={(rework.data?.pending ?? 0) > 0 ? "warning" : "default"}
-        context="pieces sent back"
-        href="/rework"
-      />
-      <StatCard
-        label="Rejected pieces"
-        icon={Ban}
-        value={(rejects.data?.pieces ?? 0).toLocaleString("en-IN")}
-        context="from stitching and rework"
-        href="/rework?tab=rejects"
-      />
-    </div>
+    <Card title="Where pieces are now" description="Live, across every lot">
+      <ol className="grid gap-3">
+        {stages.map((stage, index) => (
+          <li key={stage.label}>
+            <Link
+              href={stage.href}
+              className="group grid gap-1 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/40"
+            >
+              <span className="flex items-center justify-between gap-3 text-[13px]">
+                <span className="flex items-center gap-2">
+                  <span className="flex size-5 items-center justify-center rounded-full border text-[10px] font-semibold text-muted-foreground">
+                    {index + 1}
+                  </span>
+                  <span className="font-medium group-hover:underline">{stage.label}</span>
+                </span>
+                <span className="font-semibold tabular-nums">{n(stage.value)}</span>
+              </span>
+              <span className="ml-7 h-2 overflow-hidden rounded-full bg-muted">
+                <span
+                  className="viz-grow block h-full rounded-full"
+                  style={{ width: `${(stage.value / max) * 100}%`, background: "var(--viz-seq)" }}
+                />
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-4 flex items-center gap-2 text-xs text-muted-foreground">
+        <Warehouse className="size-3.5" aria-hidden />
+        Open a stage to move its pieces on.
+      </p>
+    </Card>
   );
 }
 
-function FabricSnapshot({ canPost, canSeeCost }: { canPost: boolean; canSeeCost: boolean }) {
-  // Each panel asks the server for exactly what it shows: six rows, plus totals.
-  const fabrics = useFabricList({ stock: "low", pageSize: 6 });
-  const monthStart = format(startOfMonth(new Date()), "yyyy-MM-dd");
-  const month = useInwards({
-    dateFrom: monthStart,
-    status: "posted",
-    pageSize: 1,
-  });
-  const recent = useInwards({ pageSize: 6 });
+/** Rs 1.2k, Rs 35k, Rs 1.5L: short axis ticks; tooltips keep the exact amount. */
+function compactMoney(value: number): string {
+  if (value >= 100_000) return `Rs ${Math.round(value / 10_000) / 10}L`;
 
-  const summary = fabrics.data?.summary;
-  const reorder = fabrics.data?.fabrics ?? [];
+  if (value >= 1_000) return `Rs ${Math.round(value / 100) / 10}k`;
+
+  return `Rs ${value}`;
+}
+
+const COST_LABEL: Record<string, string> = {
+  FABRIC_CONSUMED: "Fabric used",
+  FABRIC_WASTAGE: "Fabric wasted",
+  CUTTING_LABOUR: "Cutting",
+  STITCHING_LABOUR: "Stitching",
+  PACKING_LABOUR: "Packing",
+};
+
+/** Cost booked on lots by kind: this period in the series colour, the period before in neutral gray. */
+function Costs({ rows }: { rows: NonNullable<Dashboard["costs"]> }) {
+  const data = rows.map((row) => ({
+    kind: COST_LABEL[row.kind] ?? row.kind,
+    now: Number(row.amount),
+    before: Number(row.previous),
+  }));
+  const total = data.reduce((sum, row) => sum + row.now, 0);
+  const totalBefore = data.reduce((sum, row) => sum + row.before, 0);
 
   return (
-    <>
-      <div className={cn("grid grid-cols-2 gap-3", canSeeCost && "xl:grid-cols-4")}>
-        {fabrics.isPending || month.isPending ? (
-          Array.from({ length: canSeeCost ? 4 : 2 }, (_, index) => <StatCardSkeleton key={index} />)
-        ) : (
-          <>
-            {canSeeCost ? (
-              <StatCard
-                label="Fabric stock value"
-                icon={Wallet}
-                value={summary?.stockValue != null ? formatMoney(summary.stockValue) : "—"}
-                context={summary ? `${summary.fabrics} fabric${summary.fabrics === 1 ? "" : "s"}` : undefined}
-                href="/fabric/ledger"
-              />
-            ) : null}
-            <StatCard
-              label="Need reorder"
-              icon={PackageX}
-              value={summary ? String(summary.reorder) : "—"}
-              tone={summary && summary.reorder > 0 ? "warning" : "default"}
-              context={summary && summary.reorder > 0 ? "At or below reorder level" : "Everything above reorder level"}
-              // The fabrics behind this number are listed just below.
-              href="#needs-reorder"
-            />
-            {canSeeCost ? (
-              <StatCard
-                label="Purchased this month"
-                icon={Receipt}
-                value={month.data?.totalAmount != null ? formatMoney(month.data.totalAmount) : "—"}
-                context={`Since ${formatDate(monthStart)}`}
-                href={`/fabric/purchases?dateFrom=${monthStart}&status=posted`}
-              />
-            ) : null}
-            <StatCard
-              label="Purchases this month"
-              icon={PackagePlus}
-              value={month.data ? String(month.data.total) : "—"}
-              context="Posted inward entries"
-              href={`/fabric/purchases?dateFrom=${monthStart}&status=posted`}
-            />
-          </>
-        )}
+    <Card
+      title="Production cost"
+      description="Booked on lots: fabric and labour"
+      action={
+        <div className="text-right">
+          <p className="text-lg font-semibold tabular-nums">{moneyText(total)}</p>
+          <Delta now={total} before={totalBefore} />
+        </div>
+      }
+    >
+      <div className="mb-2 flex gap-4 text-xs text-muted-foreground">
+        <span className="flex items-center gap-1.5">
+          <span aria-hidden className="size-2 rounded-sm" style={{ background: "var(--viz-seq)" }} />
+          This period
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span aria-hidden className="size-2 rounded-sm bg-muted-foreground/40" />
+          Period before
+        </span>
       </div>
-
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <Panel id="needs-reorder" title="Needs reorder" href="/fabric/ledger" linkLabel="Stock & Ledger">
-          {fabrics.isPending ? (
-            <ListSkeleton />
-          ) : fabrics.isError ? (
-            <ErrorState title="Could not load fabrics" error={fabrics.error} onRetry={() => void fabrics.refetch()} />
-          ) : summary && summary.fabrics === 0 ? (
-            <EmptyState
-              icon={Layers}
-              title="No fabrics yet"
-              description="Add a purchase to start tracking fabric stock."
+      <div className="h-60" role="img" aria-label="Production cost by kind, this period and the period before">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={data} layout="vertical" margin={{ top: 0, right: 8, bottom: 0, left: 0 }} barGap={2}>
+            <CartesianGrid horizontal={false} stroke="var(--viz-grid)" />
+            <XAxis
+              type="number"
+              tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+              tickLine={false}
+              axisLine={false}
+              tickFormatter={compactMoney}
             />
-          ) : reorder.length === 0 ? (
-            <EmptyState icon={CheckCircle2} title="Stock is healthy" description="No fabric is at its reorder level." />
-          ) : (
-            <ul className="divide-y">
-              {reorder.map((fabric) => {
-                const out = fabric.balance <= 0;
-                return (
-                  <li key={fabric.id}>
-                    <Link
-                      href={`/fabric/ledger?fabric=${fabric.id}`}
-                      className="flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-accent/50 sm:px-5"
-                    >
-                      <span className="min-w-0">
-                        <span className="block truncate text-sm font-medium">{fabric.name}</span>
-                        <span className="text-xs text-muted-foreground">{fabric.code}</span>
-                      </span>
-                      <span className="text-right">
-                        <span
-                          className={cn(
-                            "block text-sm font-semibold tabular-nums",
-                            out ? "text-destructive" : "text-warning",
-                          )}
-                        >
-                          {formatQty(fabric.balance, fabric.unit)}
-                        </span>
-                        <span className="text-xs text-muted-foreground tabular-nums">
-                          {out ? "Out of stock" : `Reorder at ${formatQty(fabric.lowStockThreshold ?? 0, fabric.unit)}`}
-                        </span>
-                      </span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </Panel>
-
-        <Panel title="Recent purchases" href="/fabric/purchases" linkLabel="All purchases">
-          {recent.isPending ? (
-            <ListSkeleton />
-          ) : recent.isError ? (
-            <ErrorState title="Could not load purchases" error={recent.error} onRetry={() => void recent.refetch()} />
-          ) : recent.data.inwards.length === 0 ? (
-            <EmptyState
-              icon={PackagePlus}
-              title="No purchases yet"
-              description={canPost ? "Record a purchase to bring fabric into stock." : "Posted purchases appear here."}
+            <YAxis
+              type="category"
+              dataKey="kind"
+              tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+              tickLine={false}
+              axisLine={false}
+              width={92}
             />
-          ) : (
-            <ul className="divide-y">
-              {recent.data.inwards.map((inward) => (
-                <li key={inward.id}>
-                  <Link
-                    href={`/fabric/purchases?q=FI-${String(inward.number).padStart(4, "0")}`}
-                    className="flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-accent/50 sm:px-5"
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-medium">{inward.fabric.name}</span>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {formatDate(inward.inwardDate)}
-                        {inward.supplier ? ` · ${inward.supplier}` : ""}
-                      </span>
-                    </span>
-                    <span className="text-right">
-                      <span
-                        className={cn(
-                          "block text-sm font-semibold tabular-nums",
-                          inward.reversal && "text-muted-foreground line-through",
-                        )}
-                      >
-                        {inward.amount != null
-                          ? formatMoney(inward.amount)
-                          : formatQty(inward.quantity, inward.fabric.unit)}
-                      </span>
-                      <span className="text-xs text-muted-foreground tabular-nums">
-                        {inward.reversal
-                          ? "Reversed"
-                          : inward.amount != null
-                            ? formatQty(inward.quantity, inward.fabric.unit)
-                            : inwardNumber(inward.number)}
-                      </span>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Panel>
+            <Tooltip
+              cursor={{ fill: "var(--muted)", opacity: 0.5 }}
+              content={({ active, payload, label }) =>
+                active && payload?.length ? (
+                  <div className="rounded-md border bg-popover px-3 py-2 text-xs shadow-md">
+                    <p className="mb-1 font-medium">{label}</p>
+                    <p className="tabular-nums">This period: {moneyText(Number(payload[0]?.value))}</p>
+                    <p className="text-muted-foreground tabular-nums">
+                      Period before: {moneyText(Number(payload[1]?.value))}
+                    </p>
+                  </div>
+                ) : null
+              }
+            />
+            <Bar dataKey="now" name="This period" fill="var(--viz-seq)" radius={[0, 3, 3, 0]} animationDuration={700} />
+            <Bar
+              dataKey="before"
+              name="Period before"
+              fill="var(--muted-foreground)"
+              fillOpacity={0.35}
+              radius={[0, 3, 3, 0]}
+              animationDuration={700}
+            />
+          </BarChart>
+        </ResponsiveContainer>
       </div>
-    </>
+    </Card>
+  );
+}
+
+type Alert = { label: string; value: string; href: string; tone: "info" | "warning" | "danger" };
+
+function Attention({ data }: { data: Dashboard }) {
+  const items: Alert[] = [];
+  const add = (alert: Alert | false | null | undefined) => {
+    if (alert) items.push(alert);
+  };
+
+  add(
+    data.pipeline !== null &&
+      data.pipeline.toIssue > 0 && {
+        label: "Cut pieces waiting to be issued",
+        value: n(data.pipeline.toIssue),
+        href: "/stitching",
+        tone: "info",
+      },
+  );
+  add(
+    data.pipeline !== null &&
+      data.pipeline.inRework > 0 && {
+        label: "Pieces in rework",
+        value: n(data.pipeline.inRework),
+        href: "/rework",
+        tone: "warning",
+      },
+  );
+  add(
+    data.rejects !== null &&
+      data.rejects.rejected > 0 && {
+        label: "Rejected in this period",
+        value: n(data.rejects.rejected),
+        href: "/rework?tab=rejects",
+        tone: "danger",
+      },
+  );
+  add(
+    data.pipeline !== null &&
+      data.pipeline.toPack > 0 && {
+        label: "Good pieces waiting to pack",
+        value: n(data.pipeline.toPack),
+        href: "/packing",
+        tone: "warning",
+      },
+  );
+
+  for (const fabric of data.fabric?.lowStock ?? []) {
+    add({
+      label: `${fabric.name} is ${fabric.balance <= 0 ? "out of stock" : "low"}`,
+      value: formatQty(fabric.balance, fabric.unit as "KG" | "METER"),
+      href: `/fabric/ledger?fabric=${fabric.id}`,
+      tone: fabric.balance <= 0 ? "danger" : "warning",
+    });
+  }
+
+  add(
+    data.payments !== null &&
+      data.payments.peopleToPay > 0 && {
+        label: `${data.payments.peopleToPay} ${data.payments.peopleToPay === 1 ? "person is" : "people are"} owed pay`,
+        value: moneyText(data.payments.payable),
+        href: "/karigar/payments?balance=owed",
+        tone: "info",
+      },
+  );
+
+  return (
+    <Card title="Needs attention" description="Open work and alerts">
+      {items.length === 0 ? (
+        <EmptyState icon={CheckCircle2} title="All clear" description="Nothing is waiting on anyone right now." />
+      ) : (
+        <ul className="-mx-2 grid">
+          {items.map((item) => (
+            <li key={item.label}>
+              <Link
+                href={item.href}
+                className="flex items-center justify-between gap-3 rounded-md px-2 py-2 text-[13px] transition-colors hover:bg-muted"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <AlertTriangle
+                    className={cn(
+                      "size-4 shrink-0",
+                      item.tone === "danger"
+                        ? "text-destructive"
+                        : item.tone === "warning"
+                          ? "text-warning"
+                          : "text-info",
+                    )}
+                    aria-hidden
+                  />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                <span className="shrink-0 font-semibold tabular-nums">{item.value}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function relative(at: string): string {
+  const minutes = Math.round((Date.now() - new Date(at).getTime()) / 60_000);
+
+  if (minutes < 1) return "just now";
+
+  if (minutes < 60) return `${minutes} min ago`;
+
+  const hours = Math.round(minutes / 60);
+
+  return hours < 24 ? `${hours} h ago` : `${Math.round(hours / 24)} d ago`;
+}
+
+function Activity({ rows }: { rows: NonNullable<Dashboard["recent"]> }) {
+  return (
+    <Card
+      title="Recent activity"
+      description="From the audit log"
+      action={<CardLink href="/audit-log">Audit log</CardLink>}
+    >
+      {rows.length === 0 ? (
+        <EmptyState icon={FileClock} title="No activity yet" />
+      ) : (
+        <ul className="grid gap-2.5">
+          {rows.map((row) => (
+            <li key={row.id} className="flex items-start justify-between gap-3 text-[13px]">
+              <Link href={`/audit-log?range=all&event=${row.id}`} className="min-w-0 hover:underline">
+                <span className="flex items-center gap-1.5 font-medium">
+                  {row.label}
+                  {row.outcome === "failure" ? <StatusChip tone="danger">Failed</StatusChip> : null}
+                  {row.severity === "critical" ? <StatusChip tone="danger">Critical</StatusChip> : null}
+                </span>
+                <span className="block truncate text-xs text-muted-foreground">
+                  {row.actor ?? "Not signed in"}
+                  {row.reason ? ` · ${row.reason}` : ""}
+                </span>
+              </Link>
+              <span className="shrink-0 text-xs text-muted-foreground">{relative(row.at)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function MoneyCard({ data }: { data: Dashboard }) {
+  const rows: { label: string; value: string; href: string }[] = [];
+
+  if (data.payments) {
+    rows.push(
+      { label: "To pay people", value: moneyText(data.payments.payable), href: "/karigar/payments?balance=owed" },
+      { label: "To receive back", value: moneyText(data.payments.receivable), href: "/karigar/payments?balance=owing" },
+      { label: "Paid in this period", value: moneyText(data.payments.paidInRange), href: "/karigar/payments" },
+    );
+  }
+
+  if (data.fabric) {
+    rows.push({
+      label: `Fabric bought · ${data.fabric.purchases} ${data.fabric.purchases === 1 ? "purchase" : "purchases"}`,
+      value: data.fabric.purchasedAmount ? moneyText(data.fabric.purchasedAmount) : n(data.fabric.purchases),
+      href: "/fabric/purchases",
+    });
+  }
+
+  if (rows.length === 0) return null;
+
+  return (
+    <Card title="Money and fabric" description="Balances today, movement in this period">
+      <dl className="-mx-2 grid">
+        {rows.map((row) => (
+          <Link
+            key={row.label}
+            href={row.href}
+            className="flex items-center justify-between gap-3 rounded-md px-2 py-2 text-[13px] transition-colors hover:bg-muted"
+          >
+            <dt className="text-muted-foreground">{row.label}</dt>
+            <dd className="font-semibold tabular-nums">{row.value}</dd>
+          </Link>
+        ))}
+      </dl>
+    </Card>
+  );
+}
+
+interface RankTab {
+  value: string;
+  label: string;
+  rows: Ranked[];
+  href: (row: Ranked) => string;
+  empty: string;
+}
+
+function Ranking({ title, description, tabs }: { title: string; description: string; tabs: RankTab[] }) {
+  const [tab, setTab] = useState(tabs[0]?.value ?? "");
+  const current = tabs.find((item) => item.value === tab) ?? tabs[0];
+
+  if (!current) return null;
+
+  return (
+    <Card
+      title={title}
+      description={description}
+      action={
+        tabs.length > 1 ? (
+          <SegmentedControl
+            aria-label={`${title}: show`}
+            value={current.value}
+            onValueChange={setTab}
+            options={tabs.map((item) => ({ value: item.value, label: item.label }))}
+          />
+        ) : null
+      }
+    >
+      <Bars key={current.value} rows={current.rows} href={current.href} empty={current.empty} />
+    </Card>
+  );
+}
+
+function QuickActions({ onPurchase }: { onPurchase: () => void }) {
+  const { data: user } = useCurrentUser();
+  const links = [
+    hasPermission(user, "production.manage") ? { label: "Start cutting", icon: Scissors, href: "/cutting/new" } : null,
+    hasPermission(user, "stitching.issue") ? { label: "Issue to Jogadi", icon: Shirt, href: "/stitching" } : null,
+    hasPermission(user, "packing.manage") ? { label: "Pack pieces", icon: Package, href: "/packing" } : null,
+    hasPermission(user, "godown.manage") ? { label: "Dispatch", icon: Truck, href: "/godown" } : null,
+    hasPermission(user, "payments.manage")
+      ? { label: "Record payment", icon: Wallet, href: "/karigar/payments" }
+      : null,
+  ].filter((item) => item !== null);
+
+  return (
+    <nav aria-label="Quick actions" className="flex flex-wrap gap-2">
+      {links.map(({ label, icon: Icon, href }) => (
+        <Button key={label} variant="outline" size="sm" render={<Link href={href} />} nativeButton={false}>
+          <Icon aria-hidden />
+          {label}
+        </Button>
+      ))}
+      {hasPermission(user, "fabric.inward") ? (
+        <Button size="sm" onClick={onPurchase}>
+          <PackagePlus aria-hidden />
+          Add purchase
+        </Button>
+      ) : null}
+    </nav>
+  );
+}
+
+function DashboardSkeleton() {
+  return (
+    <div className="grid gap-4" aria-busy>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {Array.from({ length: 4 }, (_, index) => (
+          <Skeleton key={index} className="h-36" />
+        ))}
+      </div>
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Skeleton className="h-96 lg:col-span-2" />
+        <Skeleton className="h-96" />
+      </div>
+    </div>
   );
 }
 
 export function DashboardOverview() {
   const { data: user } = useCurrentUser();
+  const { filters, setFilters } = useUrlFilters(["period", "from", "to"]);
   const [purchasing, setPurchasing] = useState(0);
-  const sections = useMemo(
-    () =>
-      filterNavigation(navigation, user?.permissions ?? [], {
-        linkedPerson: Boolean(user?.karigarId),
-      })
-        .map((group) => ({
-          ...group,
-          items: group.items.filter((item) => item.href && item.href !== "/dashboard"),
-        }))
-        .filter((group) => group.items.length > 0),
-    [user?.permissions, user?.karigarId],
-  );
+  const preset = (PRESETS.some((item) => item.value === filters.period) ? filters.period : "30") as Preset;
+  const range = rangeOf(preset, filters.from, filters.to);
+  const dashboard = useDashboard(range);
+  const data = dashboard.data;
 
   if (!user) return null;
-  const canSeeFabric = hasPermission(user, "fabric.view");
-  const canPost = hasPermission(user, "fabric.inward");
+
+  const teamTabs: RankTab[] = [];
+
+  if (data?.teams?.jogadi) {
+    teamTabs.push({
+      value: "jogadi",
+      label: "Jogadi",
+      rows: data.teams.jogadi,
+      href: (row) => `/stitching?team=${row.id}`,
+      empty: "No stitched pieces received in this period.",
+    });
+  }
+
+  if (data?.teams?.packing) {
+    teamTabs.push({
+      value: "packing",
+      label: "Packing",
+      rows: data.teams.packing,
+      href: (row) => `/packing?tab=entries&teamId=${row.id}`,
+      empty: "Nothing packed in this period.",
+    });
+  }
 
   return (
     <Page
       title="Dashboard"
-      description={`${greeting(new Date().getHours())}, ${user.name.split(" ")[0]}. Here is where things stand today.`}
-      actions={
-        canPost ? (
-          <Button onClick={() => setPurchasing((count) => count + 1)}>
-            <Plus aria-hidden />
-            Add purchase
-          </Button>
-        ) : null
-      }
+      description={`${greeting(new Date().getHours())}, ${user.name.split(" ")[0]}. Here is how the factory is doing.`}
+      actions={<QuickActions onPurchase={() => setPurchasing((count) => count + 1)} />}
     >
-      <div className="grid gap-6">
-        {hasPermission(user, "stitching.view") ? <ProductionSnapshot /> : null}
-        {canSeeFabric ? <FabricSnapshot canPost={canPost} canSeeCost={hasPermission(user, "costing.view")} /> : null}
+      <div className="grid grid-cols-1 gap-4">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <SegmentedControl
+            aria-label="Period"
+            value={preset}
+            onValueChange={(value) =>
+              setFilters(
+                value === "custom"
+                  ? { period: value, from: range.from, to: range.to }
+                  : { period: value === "30" ? "" : value, from: "", to: "" },
+              )
+            }
+            options={PRESETS}
+          />
+          {preset === "custom" ? (
+            <span className="flex items-center gap-1.5">
+              <Input
+                type="date"
+                aria-label="From"
+                className="h-9 w-38 bg-card"
+                value={range.from}
+                max={range.to}
+                onChange={(event) => setFilters({ from: event.target.value })}
+              />
+              <span className="text-muted-foreground">–</span>
+              <Input
+                type="date"
+                aria-label="To"
+                className="h-9 w-38 bg-card"
+                value={range.to}
+                min={range.from}
+                max={todayISO()}
+                onChange={(event) => setFilters({ to: event.target.value })}
+              />
+            </span>
+          ) : null}
+          <p className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
+            {dashboard.isFetching ? <RefreshCw className="size-3.5 animate-spin" aria-hidden /> : null}
+            {dayLabel(range.from)} – {dayLabel(range.to)}
+            {data ? ` · compared with the ${data.range.days} days before` : ""}
+          </p>
+        </div>
 
-        <section className="grid gap-3">
-          <h2 className="text-[15px] font-semibold">Modules</h2>
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {sections.map((section) => (
-              <div key={section.title} className="rounded-lg border bg-card p-2">
-                <p className="px-2.5 pt-1.5 pb-1 text-xs font-medium text-muted-foreground">{section.title}</p>
-                <ul className="grid">
-                  {section.items.map((item) => {
-                    const Icon = item.icon;
-                    return (
-                      <li key={item.title}>
-                        <Link
-                          href={item.href!}
-                          className="group flex items-center gap-3 rounded-lg px-2.5 py-2 text-[13px] outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/40"
-                        >
-                          <Icon className="size-4 text-muted-foreground group-hover:text-link" aria-hidden />
-                          <span className="font-medium">{item.title}</span>
-                          {item.description ? (
-                            <span className="rounded-[5px] bg-muted px-1.5 py-px text-[10px] font-medium text-muted-foreground">
-                              Soon
-                            </span>
-                          ) : null}
-                          <ArrowUpRight
-                            className="ml-auto size-3.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
-                            aria-hidden
-                          />
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
+        {dashboard.isError ? (
+          <ErrorState
+            title="Could not load the dashboard"
+            error={dashboard.error}
+            onRetry={() => void dashboard.refetch()}
+          />
+        ) : !data ? (
+          <DashboardSkeleton />
+        ) : (
+          <div className={cn("grid grid-cols-1 gap-4 transition-opacity", dashboard.isPlaceholderData && "opacity-60")}>
+            {data.flow ? (
+              <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+                {FLOWS.map((flow) => (
+                  <Kpi key={flow} data={data.flow!} flow={flow} />
+                ))}
               </div>
-            ))}
+            ) : null}
+
+            {data.flow || data.pipeline ? (
+              <div className="grid gap-4 lg:grid-cols-3">
+                {data.flow ? <FlowChart data={data.flow} bucket={data.range.bucket} /> : null}
+                {data.pipeline ? <Pipeline data={data.pipeline} /> : null}
+              </div>
+            ) : null}
+
+            {/* Bento: the rest flows into balanced columns, each card at its own height, no gaps. */}
+            <div className="columns-1 gap-4 md:columns-2 xl:columns-3 [&>*]:mb-4 [&>*]:break-inside-avoid">
+              <Attention data={data} />
+              {data.items ? (
+                <Ranking
+                  title="Items"
+                  description="By item / design, every lot together"
+                  tabs={[
+                    {
+                      value: "packed",
+                      label: "Packed",
+                      rows: data.items.packed,
+                      href: (row) => `/godown/${row.id}`,
+                      empty: "Nothing packed in this period.",
+                    },
+                    {
+                      value: "stock",
+                      label: "In godown",
+                      rows: data.items.inStock,
+                      href: (row) => `/godown/${row.id}`,
+                      empty: "The godown is empty.",
+                    },
+                  ]}
+                />
+              ) : null}
+              {teamTabs.length > 0 ? (
+                <Ranking title="Team output" description="Good pieces stitched and pieces packed" tabs={teamTabs} />
+              ) : null}
+              {data.costs ? <Costs rows={data.costs} /> : null}
+              <MoneyCard data={data} />
+              {data.recent ? <Activity rows={data.recent} /> : null}
+            </div>
+
+            {!data.flow && !data.fabric && !data.payments ? (
+              <div className="rounded-lg border bg-card">
+                <EmptyState
+                  icon={Boxes}
+                  title="Your dashboard is quiet"
+                  description="Your role does not cover production, fabric or payments. Use the menu to reach your pages."
+                />
+              </div>
+            ) : null}
           </div>
-        </section>
+        )}
       </div>
 
       {purchasing > 0 ? (

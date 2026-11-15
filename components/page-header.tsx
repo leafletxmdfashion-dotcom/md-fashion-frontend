@@ -78,7 +78,7 @@ export function Page({
             <h1 className="text-xl font-bold text-foreground sm:text-2xl">{title}</h1>
             {description ? <p className="mt-1 text-[13px] text-muted-foreground sm:text-sm">{description}</p> : null}
           </div>
-          {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
+          {actions ? <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div> : null}
         </div>
         <div className="min-w-0">{children}</div>
       </div>

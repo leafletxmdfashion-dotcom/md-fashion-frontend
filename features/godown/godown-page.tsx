@@ -607,11 +607,7 @@ function DispatchDetail({
 
 const fmt = (value: number) => value.toLocaleString("en-IN");
 
-function stockColumns(
-  canManage: boolean,
-  onDispatch: (articleId: string) => void,
-  onAdjust: (articleId: string) => void,
-): DataColumn<StockItem>[] {
+function stockColumns(): DataColumn<StockItem>[] {
   const number = (
     id: "lots" | "inProduction" | "toPack" | "packed" | "dispatched",
     header: string,
@@ -709,34 +705,6 @@ function stockColumns(
         </span>
       ),
     },
-    ...(canManage
-      ? [
-          {
-            id: "actions",
-            header: "Actions",
-            headerHidden: true,
-            hideable: false,
-            align: "right" as const,
-            className: "w-40",
-            skeleton: { width: "w-24" },
-            cell: (item: StockItem) => (
-              <span className="flex justify-end gap-1 whitespace-nowrap" onClick={(event) => event.stopPropagation()}>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={item.balance === 0}
-                  onClick={() => onDispatch(item.article.id)}
-                >
-                  Dispatch
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => onAdjust(item.article.id)}>
-                  Count
-                </Button>
-              </span>
-            ),
-          },
-        ]
-      : []),
   ];
 }
 
@@ -758,7 +726,7 @@ function StockTable({
   onAdjust: (articleId: string) => void;
 }) {
   const router = useRouter();
-  const columns = useMemo(() => stockColumns(canManage, onDispatch, onAdjust), [canManage, onDispatch, onAdjust]);
+  const columns = useMemo(() => stockColumns(), []);
   const table = useDataTableState(columns, ["stock"]);
   const view = table.filters.stock ?? "";
   // Search, filters and sort run on the server, so the list and its export always agree.
@@ -795,7 +763,17 @@ function StockTable({
       }}
       onRowClick={(item) => router.push(`/godown/${item.article.id}`)}
       rowActions={(item) => (
-        <DropdownMenuItem onClick={() => router.push(`/godown/${item.article.id}`)}>Open item</DropdownMenuItem>
+        <>
+          <DropdownMenuItem onClick={() => router.push(`/godown/${item.article.id}`)}>Open item</DropdownMenuItem>
+          {canManage ? (
+            <>
+              <DropdownMenuItem disabled={item.balance === 0} onClick={() => onDispatch(item.article.id)}>
+                Dispatch
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => onAdjust(item.article.id)}>Correct a count</DropdownMenuItem>
+            </>
+          ) : null}
+        </>
       )}
       toolbarStart={
         <SegmentedControl
@@ -1134,7 +1112,7 @@ export function GodownPage() {
                   label="Pieces in stock"
                   icon={Warehouse}
                   value={summary.pieces.toLocaleString("en-IN")}
-                  context={`${summary.items} items · ${summary.sizes} sizes`}
+                  context={`${summary.items} ${summary.items === 1 ? "item" : "items"} · ${summary.sizes} ${summary.sizes === 1 ? "size" : "sizes"}`}
                   onClick={() => setFilters({ tab: "" })}
                 />
                 <StatCard

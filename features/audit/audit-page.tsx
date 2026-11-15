@@ -327,7 +327,7 @@ function EventSheet({
                     <CopyValue value={event.actor.id} label="user id" />
                   </DetailRow>
                 ) : null}
-                {event.target ? (
+                {event.target && event.target.id !== event.actor?.id ? (
                   <DetailRow label="Done to">
                     <span className="flex flex-wrap items-center gap-2">
                       <span className="font-medium">{event.target.name ?? "Unknown"}</span>
@@ -732,7 +732,7 @@ export function AuditPage() {
             <ErrorState title="Could not load the audit log" error={list.error} onRetry={() => void list.refetch()} />
           ) : (
             <div className="overflow-hidden rounded-lg border bg-card">
-              <div className="overflow-x-auto">
+              <div className="relative overflow-x-auto">
                 <table className={cn("w-full text-[13px]", list.isPlaceholderData && "opacity-60")}>
                   <thead className="border-b bg-surface-subtle text-xs text-muted-foreground">
                     <tr>
@@ -804,7 +804,9 @@ export function AuditPage() {
                               </p>
                               <p className="pl-4 text-xs text-muted-foreground">
                                 {event.category}
-                                {event.target?.name && event.actor ? ` · to ${event.target.name}` : ""}
+                                {event.target?.name && event.actor && event.target.id !== event.actor.id
+                                  ? ` · to ${event.target.name}`
+                                  : ""}
                               </p>
                             </td>
                             <td className="hidden max-w-80 px-4 py-2.5 lg:table-cell">

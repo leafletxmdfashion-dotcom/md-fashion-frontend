@@ -12,10 +12,11 @@ import { SearchInput } from "@/components/search-input";
 import { EmptyState, ErrorState } from "@/components/states";
 import { StatusChip } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
-import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { authKeys } from "@/features/auth/api/auth.keys";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
@@ -150,6 +151,10 @@ function AccessSheet({
   const granted = catalog.flatMap((group) => group.permissions).filter((permission) => has(permission.key)).length;
   const needle = search.trim().toLowerCase();
 
+  /** Turning a right on or off for this person: the same as the role clears the override. */
+  const setEffective = (permission: Permission, on: boolean) =>
+    setChoice(permission, on === fromRole.has(permission) ? "ROLE" : on ? "ALLOW" : "DENY");
+
   const setChoice = (permission: Permission, choice: Choice) =>
     setChoices((now) => {
       const next = { ...(now ?? saved) };
@@ -189,7 +194,7 @@ function AccessSheet({
 
   return (
     <Sheet open onOpenChange={onOpenChange}>
-      <SheetContent className="sm:max-w-2xl">
+      <SheetContent className="data-[side=right]:sm:max-w-5xl">
         {query.isError ? (
           <ErrorState title="Could not load this person" error={query.error} onRetry={() => void query.refetch()} />
         ) : !data ? (
@@ -206,8 +211,8 @@ function AccessSheet({
                 <div className="min-w-0">
                   <SheetTitle className="truncate">{data.person.name}</SheetTitle>
                   <SheetDescription className="truncate">
-                    {data.person.role.name}
-                    {data.person.karigar ? ` · Karigar ${data.person.karigar.code}` : " · Staff"}
+                    {data.person.role.name} role ·{" "}
+                    {data.person.karigar ? `Karigar ${data.person.karigar.code}` : "Staff"}
                     {data.person.email || data.person.phone ? ` · ${data.person.email ?? data.person.phone}` : ""}
                   </SheetDescription>
                 </div>
@@ -249,8 +254,8 @@ function AccessSheet({
                 </p>
               ) : (
                 <p className="text-[13px] text-muted-foreground">
-                  Each permission follows the <strong className="text-foreground">{data.person.role.name}</strong> role
-                  unless you allow or remove it for this person only.
+                  Switches start from the <strong className="text-foreground">{data.person.role.name}</strong> role.
+                  Turn any permission on or off for this person only; a whole module at once with its box.
                 </p>
               )}
               {error ? <FormAlert>{error}</FormAlert> : null}
@@ -263,67 +268,94 @@ function AccessSheet({
                 className="w-full"
               />
 
-              {catalog.map((group) => {
-                const shown = group.permissions.filter(
-                  (permission) =>
-                    !needle ||
-                    `${group.module} ${permission.label} ${permission.description}`.toLowerCase().includes(needle),
-                );
+              {/* Masonry: module cards keep their own height and fill two columns without gaps. */}
+              <div className="columns-1 gap-3 lg:columns-2 [&>*]:mb-3 [&>*]:break-inside-avoid">
+                {catalog.map((group) => {
+                  const shown = group.permissions.filter(
+                    (permission) =>
+                      !needle ||
+                      `${group.module} ${permission.label} ${permission.description}`.toLowerCase().includes(needle),
+                  );
 
-                if (shown.length === 0) return null;
+                  if (shown.length === 0) return null;
 
-                return (
-                  <section key={group.module} className="overflow-hidden rounded-lg border" aria-label={group.module}>
-                    <div className="flex items-center justify-between border-b bg-surface-subtle px-4 py-2">
-                      <h3 className="text-[13px] font-semibold">{group.module}</h3>
-                      <span className="text-xs text-muted-foreground tabular-nums">
-                        {group.permissions.filter((permission) => has(permission.key)).length} of{" "}
-                        {group.permissions.length}
-                      </span>
-                    </div>
-                    <ul className="divide-y">
-                      {shown.map((permission) => {
-                        const choice = choiceOf(permission.key);
-                        const inRole = fromRole.has(permission.key);
-                        const mine = hasPermission(user, permission.key);
-                        const locked = !editable || !mine;
+                  const keys = group.permissions.map((permission) => permission.key);
+                  const on = keys.filter(has).length;
+                  const changeable = keys.filter((key) => editable && hasPermission(user, key));
 
-                        return (
-                          <li key={permission.key} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
-                            <div className="grid min-w-0 flex-1 gap-0.5">
-                              <span className="flex flex-wrap items-center gap-1.5 text-[13px] font-medium">
-                                {permission.label}
-                                {SENSITIVE.has(permission.key) ? (
-                                  <StatusChip tone="warning">Sensitive</StatusChip>
-                                ) : null}
-                                {choice === "ALLOW" ? (
-                                  <StatusChip tone="success">Added</StatusChip>
-                                ) : choice === "DENY" ? (
-                                  <StatusChip tone="danger">Removed</StatusChip>
-                                ) : null}
-                              </span>
-                              <span className="text-xs text-muted-foreground">
-                                {permission.description}
-                                {editable && !mine ? " You don't hold this one yourself." : ""}
-                              </span>
-                            </div>
-                            <SegmentedControl
-                              aria-label={`${permission.label} access`}
-                              value={choice}
-                              onValueChange={(next) => setChoice(permission.key, next)}
-                              options={[
-                                { value: "ROLE", label: inRole ? "Role: on" : "Role: off", disabled: locked },
-                                { value: "ALLOW", label: "Allow", disabled: locked || inRole },
-                                { value: "DENY", label: "Deny", disabled: locked || !inRole },
-                              ]}
-                            />
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </section>
-                );
-              })}
+                  return (
+                    <fieldset key={group.module} className="overflow-hidden rounded-lg border bg-card">
+                      <legend className="sr-only">{group.module}</legend>
+                      <div className="flex items-center gap-3 border-b bg-surface-subtle px-4 py-2.5">
+                        <Checkbox
+                          aria-label={`All ${group.module} permissions`}
+                          checked={on === keys.length}
+                          indeterminate={on > 0 && on < keys.length}
+                          disabled={changeable.length === 0}
+                          onCheckedChange={(checked) => {
+                            for (const key of changeable) setEffective(key, checked);
+                          }}
+                        />
+                        <span className="text-[13px] font-semibold">{group.module}</span>
+                        <span
+                          className={cn(
+                            "ml-auto rounded-full px-2 py-0.5 text-xs tabular-nums",
+                            on > 0 ? "bg-primary-soft text-link" : "text-muted-foreground",
+                          )}
+                        >
+                          {on === keys.length ? "All" : on === 0 ? "None" : `${on} of ${keys.length}`}
+                        </span>
+                      </div>
+                      <ul className="divide-y">
+                        {shown.map((permission) => {
+                          const choice = choiceOf(permission.key);
+                          const inRole = fromRole.has(permission.key);
+                          const mine = hasPermission(user, permission.key);
+                          const id = `access-${permission.key}`;
+                          const disabled = !editable || !mine;
+
+                          return (
+                            <li
+                              key={permission.key}
+                              className={cn(
+                                "flex items-start justify-between gap-4 px-4 py-2.5",
+                                choice === "ALLOW" && "bg-success-soft/40",
+                                choice === "DENY" && "bg-destructive-soft/40",
+                              )}
+                            >
+                              <label htmlFor={id} className={cn("grid min-w-0 gap-0.5", !disabled && "cursor-pointer")}>
+                                <span className="flex flex-wrap items-center gap-1.5 text-[13px] font-medium">
+                                  {permission.label}
+                                  {SENSITIVE.has(permission.key) ? (
+                                    <StatusChip tone="warning">Sensitive</StatusChip>
+                                  ) : null}
+                                  {choice === "ALLOW" ? (
+                                    <StatusChip tone="success">Added</StatusChip>
+                                  ) : choice === "DENY" ? (
+                                    <StatusChip tone="danger">Removed</StatusChip>
+                                  ) : null}
+                                </span>
+                                <span className="text-xs text-muted-foreground">
+                                  {permission.description}
+                                  {choice === "ROLE" ? "" : ` The role has it ${inRole ? "on" : "off"}.`}
+                                  {editable && !mine ? " You don't hold this one yourself." : ""}
+                                </span>
+                              </label>
+                              <Switch
+                                id={id}
+                                className="mt-0.5"
+                                checked={has(permission.key)}
+                                disabled={disabled}
+                                onCheckedChange={(checked) => setEffective(permission.key, checked)}
+                              />
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </fieldset>
+                  );
+                })}
+              </div>
 
               {data.overrides.length > 0 ? (
                 <section className="grid gap-1.5 text-xs text-muted-foreground">
@@ -435,7 +467,7 @@ export function PeopleAccess({ catalog }: { catalog: PermissionGroup[] }) {
   }
 
   return (
-    <div className="grid gap-3">
+    <div className="grid grid-cols-1 gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <SearchInput
           label="Search people"
@@ -469,7 +501,7 @@ export function PeopleAccess({ catalog }: { catalog: PermissionGroup[] }) {
         </p>
       </div>
 
-      <div className="overflow-x-auto rounded-lg border bg-card">
+      <div className="relative min-w-0 overflow-x-auto rounded-lg border bg-card">
         <table className="w-full text-[13px]">
           <thead className="border-b bg-surface-subtle text-xs text-muted-foreground">
             <tr>

@@ -306,7 +306,7 @@ function RoleEditor({
         </p>
       </div>
 
-      <div className="grid items-start gap-3 xl:grid-cols-2">
+      <div className="columns-1 gap-3 xl:columns-2 [&>*]:mb-3 [&>*]:break-inside-avoid">
         {catalog.map((group) => {
           const shown = group.permissions.filter(
             (permission) =>
@@ -543,7 +543,7 @@ export function RolesPage() {
         ) : roles.length === 0 ? (
           <EmptyState icon={Shield} title="No roles" />
         ) : (
-          <div className="grid gap-5">
+          <div className="grid grid-cols-1 gap-5">
             {canManage ? (
               <Tabs
                 value={tab}

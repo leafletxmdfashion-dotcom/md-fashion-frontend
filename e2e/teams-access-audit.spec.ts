@@ -91,12 +91,12 @@ test("an owner gives staff one extra right, it applies at once, and taking it ba
   await page.getByRole("row", { name: /Sam Staff/ }).click();
 
   const sheet = page.getByRole("dialog", { name: "Sam Staff" });
-  const godown = sheet.getByRole("region", { name: "Godown" });
+  const godown = sheet.getByRole("group", { name: "Godown" });
+  const view = godown.getByRole("switch", { name: /^View/ });
 
-  await godown
-    .getByRole("radiogroup", { name: /^View access/ })
-    .getByRole("radio", { name: "Allow" })
-    .click();
+  await expect(view).not.toBeChecked();
+  await view.click();
+  await expect(view).toBeChecked();
   await expect(godown).toContainText("Added");
   await sheet.getByRole("button", { name: "Save access" }).click();
   await expect(sheet.getByText(/Say why access is changing/)).toBeVisible();
@@ -168,4 +168,28 @@ test("the audit log finds who changed access, why, and from where", async ({ pag
   await page.getByLabel("Outcome").click();
   await page.getByRole("option", { name: "Failed" }).click();
   await expect(page.getByText("Failed only")).toBeVisible();
+});
+
+test("the dashboard shows the flow, where pieces are, and follows the period filter", async ({ page }) => {
+  await signIn(page, "owner@garment.test");
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+
+  const flow = page.getByRole("region", { name: "Production flow" });
+
+  await expect(flow).toBeVisible();
+  await expect(page.getByRole("region", { name: "Where pieces are now" })).toContainText("In the godown");
+  await expect(page.getByRole("region", { name: "Needs attention" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Production cost" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Recent activity" })).toBeVisible();
+
+  // Exact numbers in a table, and a series can be hidden.
+  await flow.getByRole("radio", { name: "Table" }).click();
+  await expect(flow.getByRole("table")).toBeVisible();
+  await flow.getByRole("button", { name: /^Cut/ }).click();
+  await expect(flow.getByRole("button", { name: /^Cut/ })).toHaveAttribute("aria-pressed", "false");
+
+  await page.getByRole("radio", { name: "This year" }).click();
+  await expect(page).toHaveURL(/period=year/);
+  await page.getByRole("radio", { name: "Custom" }).click();
+  await expect(page.getByLabel("From")).toBeVisible();
 });

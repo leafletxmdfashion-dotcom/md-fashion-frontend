@@ -186,7 +186,8 @@ test("admin runs a lot from cutting to dispatch and pays the people", async ({ p
 
   const stockRow = page.getByRole("row", { name: /Flow Trouser/ });
 
-  await stockRow.getByRole("button", { name: "Dispatch" }).click();
+  await stockRow.getByRole("button", { name: "Row actions" }).click();
+  await page.getByRole("menuitem", { name: "Dispatch" }).click();
 
   const dispatch = page.getByRole("dialog", { name: "Dispatch goods" });
 

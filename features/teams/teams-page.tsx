@@ -9,7 +9,6 @@ import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
 import { Page } from "@/components/page-header";
 import { SearchInput } from "@/components/search-input";
-import { StatCard } from "@/components/stat-card";
 import { EmptyState, ErrorState } from "@/components/states";
 import { StatusChip } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
@@ -429,7 +428,7 @@ function TeamCard({ team, canManage, onEdit }: { team: Team; canManage: boolean;
       </div>
 
       <div className="flex items-center gap-3">
-        <div className="flex -space-x-2" aria-hidden>
+        <div className="flex -space-x-1" aria-hidden>
           {shown.map((member) => (
             <Initials key={member.karigarId} name={member.name} className="ring-2 ring-card" />
           ))}
@@ -493,9 +492,6 @@ export function TeamsPage() {
   );
 
   const count = (of: TeamKind) => all.filter((team) => team.kind === of).length;
-  const people = new Set(
-    all.filter((team) => team.active).flatMap((team) => team.members.map((member) => member.karigarId)),
-  );
   const searched = Boolean(filters.q || filters.status);
   const openNew = () => setEditing({ team: null, key: Date.now() });
 
@@ -523,28 +519,6 @@ export function TeamsPage() {
           </div>
         ) : (
           <div className="grid gap-5">
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <StatCard
-                label="Jogadi teams"
-                icon={Shirt}
-                value={n(count("JOGADI"))}
-                onClick={() => setFilters({ kind: "JOGADI" })}
-              />
-              <StatCard
-                label="Packing teams"
-                icon={Package}
-                value={n(count("PACKING"))}
-                onClick={() => setFilters({ kind: "PACKING" })}
-              />
-              <StatCard label="People in active teams" icon={UsersRound} value={n(people.size)} />
-              <StatCard
-                label="Pieces with Jogadis"
-                icon={Shirt}
-                value={n(all.reduce((sum, team) => sum + team.piecesHeld, 0))}
-                href="/stitching"
-              />
-            </div>
-
             <div className="flex flex-wrap items-center gap-2">
               <Tabs
                 value={kind || "ALL"}
