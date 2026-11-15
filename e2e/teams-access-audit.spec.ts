@@ -93,7 +93,10 @@ test("an owner gives staff one extra right, it applies at once, and taking it ba
   const sheet = page.getByRole("dialog", { name: "Sam Staff" });
   const godown = sheet.getByRole("region", { name: "Godown" });
 
-  await godown.getByRole("radiogroup", { name: /^View access/ }).getByRole("radio", { name: "Allow" }).click();
+  await godown
+    .getByRole("radiogroup", { name: /^View access/ })
+    .getByRole("radio", { name: "Allow" })
+    .click();
   await expect(godown).toContainText("Added");
   await sheet.getByRole("button", { name: "Save access" }).click();
   await expect(sheet.getByText(/Say why access is changing/)).toBeVisible();
