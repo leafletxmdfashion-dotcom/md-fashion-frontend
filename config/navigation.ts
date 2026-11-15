@@ -149,8 +149,7 @@ export const navigation: NavGroup[] = [
         title: "Audit Log",
         href: "/audit-log",
         icon: FileClock,
-        permission: "roles.manage",
-        description: "Who changed what, when, and why, with old and new values.",
+        permission: "audit.view",
       },
       {
         title: "Settings",

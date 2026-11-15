@@ -28,7 +28,8 @@ export type Permission =
   | "payments.manage"
   | "users.view"
   | "users.manage"
-  | "roles.manage";
+  | "roles.manage"
+  | "audit.view";
 
 export type UserStatus = "ACTIVE" | "INVITED" | "DISABLED" | "LOCKED";
 
