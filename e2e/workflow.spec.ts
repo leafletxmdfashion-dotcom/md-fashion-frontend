@@ -216,6 +216,7 @@ test("admin runs a lot from cutting to dispatch and pays the people", async ({ p
 
   // 7 · Payments: Puja is owed her packing pay (green); paying and lending more turns it red.
   await page.goto("/karigar/payments");
+  await page.getByRole("searchbox", { name: "Search people" }).fill("Puja Packer");
   await expect(page.getByRole("row", { name: /Puja Packer/ })).toContainText("To pay");
   await page.getByRole("row", { name: /Puja Packer/ }).click();
   await page.getByRole("button", { name: "Pay", exact: true }).click();
@@ -276,5 +277,6 @@ test("packing staff pack without seeing money; godown and accounts work their ow
   await signIn(page, "accounts@garment.test");
   await page.goto("/karigar/payments");
   await expect(page.getByRole("button", { name: "Record money" })).toBeVisible();
+  await page.getByRole("searchbox", { name: "Search people" }).fill("Ram Tailor");
   await expect(page.getByRole("row", { name: /Ram Tailor/ })).toContainText("Rs 155.00");
 });
