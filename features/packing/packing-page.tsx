@@ -877,7 +877,7 @@ function staffColumns(showMoney: boolean): DataColumn<PackerRow>[] {
   return [
     {
       id: "packer",
-      header: "Packer",
+      header: "Packed by",
       sortable: true,
       hideable: false,
       filter: { type: "text", placeholder: "Name contains…" },
@@ -1076,7 +1076,7 @@ export function PackingPage() {
     <RequirePermission permission="packing.view" title="Packing">
       <Page
         title="Packing"
-        description="Good pieces from stitching wait here by size. Packing pays the packer per piece and sends the pieces to the godown."
+        description="Good pieces from stitching wait here by size. A packing team packs them into the godown and is paid per piece, split equally."
         actions={
           canPack ? (
             <Button onClick={() => setPacking({ lotId: "", key: Date.now() })}>
@@ -1102,7 +1102,7 @@ export function PackingPage() {
                   label="Packed today"
                   icon={PackageCheck}
                   value={data.packedToday.toLocaleString("en-IN")}
-                  context={`${data.entriesToday} entries · ${data.packersToday} packers`}
+                  context={`${data.entriesToday} ${data.entriesToday === 1 ? "entry" : "entries"} · ${data.packersToday} ${data.packersToday === 1 ? "team" : "teams"}`}
                 />
                 <StatCard
                   label="Packed this month"

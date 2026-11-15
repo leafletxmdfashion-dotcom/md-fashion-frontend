@@ -14,14 +14,17 @@ export function BrandMonogram({ className }: { className?: string }) {
   );
 }
 
-/** Full lockup. Navy wordmark on light surfaces, all-sand on dark; CSS picks, so no theme flash. */
+/**
+ * Full lockup. Navy wordmark on light surfaces, all-sand on dark; CSS picks, so no theme flash.
+ * Size it with a height class (fits a bar) or a width class (the other follows the artwork).
+ */
 export function BrandLogo({ className }: { className?: string }) {
   return (
-    <span className={cn("block", className)}>
+    <span className={cn("flex", className)}>
       {/* eslint-disable-next-line @next/next/no-img-element -- static SVG, nothing to optimize */}
-      <img src="/md-fashion-center-logo.svg" alt="MD Fashion Center" className="w-full dark:hidden" />
+      <img src="/md-fashion-center-logo.svg" alt="MD Fashion Center" className="h-full max-h-full w-auto max-w-full dark:hidden" />
       {/* eslint-disable-next-line @next/next/no-img-element -- static SVG, nothing to optimize */}
-      <img src="/md-fashion-center-logo-sand.svg" alt="MD Fashion Center" className="hidden w-full dark:block" />
+      <img src="/md-fashion-center-logo-sand.svg" alt="MD Fashion Center" className="hidden h-full max-h-full w-auto max-w-full dark:block" />
     </span>
   );
 }

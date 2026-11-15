@@ -19,7 +19,7 @@ const slide = "duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:tra
 
 /** Box of one option; shared by the real options and their copy inside the indicator so both line up. */
 const itemClassName =
-  "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-3.5 text-[13px] font-medium whitespace-nowrap pointer-coarse:h-10 [&_svg]:size-3.5 [&_svg]:shrink-0";
+  "inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap sm:h-8 sm:px-3.5 sm:text-[13px] [&_svg]:size-3.5 [&_svg]:shrink-0";
 
 interface Box {
   left: number;
@@ -109,7 +109,7 @@ export function SegmentedControl<T extends string>({
       className={cn(
         sliding
           ? cn(
-              "relative isolate max-w-full min-w-0 gap-0.5 overflow-x-auto overflow-y-hidden rounded-lg border bg-muted p-1 [scrollbar-width:none] aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20 [&::-webkit-scrollbar]:hidden",
+              "relative isolate max-w-full min-w-0 gap-0.5 overflow-x-auto overflow-y-hidden rounded-lg border bg-muted p-0.5 [scrollbar-width:none] sm:p-1 aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20 [&::-webkit-scrollbar]:hidden",
               fill ? layout : "flex w-fit",
             )
           : // Part of the field: a thin divider, no tray, so the unit reads as the input's suffix.
@@ -147,7 +147,7 @@ export function SegmentedControl<T extends string>({
         >
           <span
             className={cn(
-              "absolute top-0 left-0 gap-0.5 p-1 text-primary-foreground dark:text-background",
+              "absolute top-0 left-0 gap-0.5 p-0.5 text-primary-foreground sm:p-1 dark:text-background",
               layout,
               ready && cn("transition-[translate]", slide),
             )}
