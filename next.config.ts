@@ -44,6 +44,7 @@ const nextConfig: NextConfig = {
     return [
       { source: "/fabric", destination: "/fabric/ledger", permanent: false },
       { source: "/jogadi", destination: "/teams", permanent: true },
+      { source: "/finished-goods", destination: "/godown", permanent: true },
     ];
   },
   async rewrites() {

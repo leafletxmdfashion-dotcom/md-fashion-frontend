@@ -7,19 +7,36 @@ import { api, unwrap, type ApiSuccess } from "@/lib/api-client";
 
 // Mirrors md_backend/src/modules/godown.
 
+/** One item (design), every lot added together: production, packing and the godown. */
 export interface StockItem {
   article: { id: string; code: string; name: string };
   sizes: { size: string; in: number; out: number; balance: number }[];
+  lots: number;
+  cut: number;
+  good: number;
+  reject: number;
+  inProduction: number;
+  /** Good pieces not packed yet. */
+  toPack: number;
+  packed: number;
+  dispatched: number;
   in: number;
   out: number;
   balance: number;
-  lastMovementAt: string;
+  lastMovementAt: string | null;
 }
 
 export interface StockPage {
   items: StockItem[];
   total: number;
   summary: { items: number; pieces: number; sizes: number; inThisMonth: number; outThisMonth: number };
+  totals: { inProduction: number; toPack: number; packed: number; dispatched: number; balance: number };
+}
+
+/** Items whose names look like the same design; the first is the suggested one to keep. */
+export interface SimilarGroup {
+  items: { id: string; code: string; name: string; lots: number; inStock: number }[];
+  score: number;
 }
 
 export type MovementType =
@@ -129,19 +146,6 @@ export interface FinishedLotPage {
   };
 }
 
-export interface FinishedItem {
-  id: string;
-  code: string;
-  articleName: string;
-  lots: number;
-  cut: number;
-  good: number;
-  reject: number;
-  packed: number;
-  dispatched: number;
-  inStock: number;
-}
-
 export const dispatchNumber = (number: number) => `DS-${String(number).padStart(4, "0")}`;
 
 export const MOVEMENT_LABEL: Record<MovementType, string> = {
@@ -160,7 +164,7 @@ const keys = {
   dispatch: (id: string) => ["godown", "dispatch", id] as const,
   parties: () => ["godown", "parties"] as const,
   lots: (filters: ListFilters) => ["godown", "finished", filters] as const,
-  items: (filters: ListFilters) => ["godown", "finished-items", filters] as const,
+  similar: () => ["godown", "similar"] as const,
 };
 
 function listQuery<T>(key: readonly unknown[], url: string, filters: ListFilters) {
@@ -184,14 +188,22 @@ export const useDispatches = (filters: ListFilters) =>
 export const useFinishedLots = (filters: ListFilters) =>
   useQuery(listQuery<FinishedLotPage>(keys.lots(filters), "/godown/finished-goods", filters));
 
-export interface FinishedItemPage {
-  items: FinishedItem[];
-  total: number;
-  totals: { cut: number; good: number; reject: number; packed: number; dispatched: number; inStock: number };
-}
+/** One item for its own page (the stock list filtered to it). */
+export const useStockItem = (articleId: string) =>
+  useQuery({
+    queryKey: keys.stock({ articleId }),
+    queryFn: async ({ signal }) =>
+      (await unwrap(api.get<ApiSuccess<StockPage>>("/godown/stock", { params: { articleId }, signal }))).items[0] ??
+      null,
+  });
 
-export const useFinishedItems = (filters: ListFilters) =>
-  useQuery(listQuery<FinishedItemPage>(keys.items(filters), "/godown/finished-goods/items", filters));
+export const useSimilarItems = (enabled: boolean) =>
+  useQuery({
+    queryKey: keys.similar(),
+    queryFn: async ({ signal }) =>
+      (await unwrap(api.get<ApiSuccess<{ groups: SimilarGroup[] }>>("/articles/similar", { signal }))).groups,
+    enabled,
+  });
 
 export const useDispatch = (id: string | undefined) =>
   useQuery({

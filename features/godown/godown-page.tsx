@@ -10,7 +10,11 @@ import {
   Undo2,
   Warehouse,
   X,
+  GitMerge,
+  PackageCheck,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -22,7 +26,6 @@ import { Page } from "@/components/page-header";
 import { StatCard, StatCardSkeleton } from "@/components/stat-card";
 import { StatusChip } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -34,6 +37,7 @@ import {
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -42,7 +46,7 @@ import { RequirePermission } from "@/features/auth/components/require-permission
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate, todayISO } from "@/features/fabric/lib/format";
-import { MergeItemsButton } from "@/features/production/components/item-tools";
+import { MergeItemsButton, MergeItemsDialog } from "@/features/production/components/item-tools";
 import { pieces } from "@/features/stitching/lib/format";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { ApiError } from "@/lib/api-client";
@@ -58,6 +62,7 @@ import {
   useMovements,
   useParties,
   useReverseDispatch,
+  useSimilarItems,
   useStock,
   type DispatchRow,
   type Movement,
@@ -77,7 +82,13 @@ interface DispatchItem {
   quantities: Record<string, string>;
 }
 
-function DispatchDialog({ articleId, onOpenChange }: { articleId: string; onOpenChange: (open: boolean) => void }) {
+export function DispatchDialog({
+  articleId,
+  onOpenChange,
+}: {
+  articleId: string;
+  onOpenChange: (open: boolean) => void;
+}) {
   const stock = useStockItems();
   const parties = useParties();
   const create = useCreateDispatch();
@@ -352,7 +363,13 @@ function DispatchDialog({ articleId, onOpenChange }: { articleId: string; onOpen
   );
 }
 
-function AdjustDialog({ articleId, onOpenChange }: { articleId: string; onOpenChange: (open: boolean) => void }) {
+export function AdjustDialog({
+  articleId,
+  onOpenChange,
+}: {
+  articleId: string;
+  onOpenChange: (open: boolean) => void;
+}) {
   const stock = useStockItems();
   const adjust = useAdjustStock();
   const [itemId, setItemId] = useState(articleId);
@@ -588,11 +605,32 @@ function DispatchDetail({
   );
 }
 
+const fmt = (value: number) => value.toLocaleString("en-IN");
+
 function stockColumns(
   canManage: boolean,
   onDispatch: (articleId: string) => void,
   onAdjust: (articleId: string) => void,
 ): DataColumn<StockItem>[] {
+  const number = (
+    id: "lots" | "inProduction" | "toPack" | "packed" | "dispatched",
+    header: string,
+    tone?: (item: StockItem) => string | false,
+  ): DataColumn<StockItem> => ({
+    id,
+    header,
+    align: "right",
+    sortable: true,
+    filter: { type: "number" },
+    className: id === "lots" || id === "dispatched" ? "hidden lg:table-cell" : undefined,
+    skeleton: { width: "w-10" },
+    cell: (item) => (
+      <span className={cn("tabular-nums", item[id] === 0 ? "text-muted-foreground" : tone?.(item))}>
+        {fmt(item[id])}
+      </span>
+    ),
+  });
+
   return [
     {
       id: "item",
@@ -603,14 +641,38 @@ function stockColumns(
       skeleton: { sub: true, width: "w-32" },
       cell: (item) => (
         <>
-          <p className="font-medium">{item.article.name}</p>
+          <Link
+            href={`/godown/${item.article.id}`}
+            className="font-medium hover:underline"
+            onClick={(event) => event.stopPropagation()}
+          >
+            {item.article.name}
+          </Link>
           <p className="text-xs text-muted-foreground">{item.article.code}</p>
         </>
       ),
     },
+    number("lots", "Lots"),
+    number("inProduction", "In production", () => "text-info"),
+    number("toPack", "To pack", () => "font-medium text-warning"),
+    number("packed", "Packed"),
+    {
+      id: "balance",
+      header: "In godown",
+      align: "right",
+      sortable: true,
+      filter: { type: "number" },
+      skeleton: { width: "w-10" },
+      cell: (item) => (
+        <span className={cn("font-semibold tabular-nums", item.balance === 0 && "text-muted-foreground")}>
+          {fmt(item.balance)}
+        </span>
+      ),
+    },
     {
       id: "sizes",
-      header: "In stock by size",
+      header: "In godown by size",
+      className: "hidden md:table-cell",
       filter: { type: "text", placeholder: "Size, e.g. M" },
       skeleton: { width: "w-32" },
       cell: (item) => {
@@ -633,37 +695,11 @@ function stockColumns(
         );
       },
     },
-    {
-      id: "in",
-      header: "In",
-      align: "right",
-      sortable: true,
-      filter: { type: "number" },
-      skeleton: { width: "w-10" },
-      cell: (item) => <span className="text-success tabular-nums">{item.in.toLocaleString("en-IN")}</span>,
-    },
-    {
-      id: "out",
-      header: "Out",
-      align: "right",
-      sortable: true,
-      filter: { type: "number" },
-      skeleton: { width: "w-10" },
-      cell: (item) => <span className="text-muted-foreground tabular-nums">{item.out.toLocaleString("en-IN")}</span>,
-    },
-    {
-      id: "balance",
-      header: "In stock",
-      align: "right",
-      sortable: true,
-      filter: { type: "number" },
-      skeleton: { width: "w-10" },
-      cell: (item) => <span className="font-semibold tabular-nums">{item.balance.toLocaleString("en-IN")}</span>,
-    },
+    number("dispatched", "Dispatched"),
     {
       id: "lastMovement",
       header: "Last movement",
-      className: "hidden md:table-cell",
+      className: "hidden xl:table-cell",
       sortable: true,
       filter: { type: "date" },
       skeleton: { width: "w-20" },
@@ -684,7 +720,7 @@ function stockColumns(
             className: "w-40",
             skeleton: { width: "w-24" },
             cell: (item: StockItem) => (
-              <span className="flex justify-end gap-1 whitespace-nowrap">
+              <span className="flex justify-end gap-1 whitespace-nowrap" onClick={(event) => event.stopPropagation()}>
                 <Button
                   size="sm"
                   variant="outline"
@@ -704,6 +740,14 @@ function stockColumns(
   ];
 }
 
+const STOCK_VIEWS = [
+  { value: "", label: "All items" },
+  { value: "in", label: "In godown" },
+  { value: "production", label: "In production" },
+  { value: "pack", label: "To pack" },
+] as const;
+
+/** One row per item (design), every lot added together; a row opens the item's page. */
 function StockTable({
   canManage,
   onDispatch,
@@ -713,17 +757,23 @@ function StockTable({
   onDispatch: (articleId: string) => void;
   onAdjust: (articleId: string) => void;
 }) {
+  const router = useRouter();
   const columns = useMemo(() => stockColumns(canManage, onDispatch, onAdjust), [canManage, onDispatch, onAdjust]);
   const table = useDataTableState(columns, ["stock"]);
-  const includeEmpty = table.filters.stock === "all";
+  const view = table.filters.stock ?? "";
   // Search, filters and sort run on the server, so the list and its export always agree.
   const columnParams = Object.fromEntries(Object.entries(table.params).filter(([key]) => key !== "stock"));
-  const params = { ...columnParams, inStock: includeEmpty ? undefined : "true" };
+  const params = {
+    ...columnParams,
+    inStock: view === "in" ? "true" : undefined,
+    inProductionMin: view === "production" ? "1" : columnParams.inProductionMin,
+    toPackMin: view === "pack" ? "1" : columnParams.toPackMin,
+  };
   const stock = useStock({ ...params, page: table.page, pageSize: table.pageSize });
 
   return (
     <DataTable
-      id="godown-stock"
+      id="godown-items"
       columns={columns}
       rows={stock.data?.items}
       rowId={(item) => item.article.id}
@@ -737,25 +787,97 @@ function StockTable({
       searchPlaceholder="Search item, code or size…"
       exportPath="/godown/stock/export"
       exportParams={params}
-      isEmpty={stock.data?.total === 0 && Object.keys(columnParams).length === 0 && !includeEmpty}
+      isEmpty={stock.data?.total === 0 && Object.keys(columnParams).length === 0 && !view}
       empty={{
         icon: Warehouse,
-        title: "The godown is empty",
-        description: "Packed pieces arrive here automatically, by item and size.",
+        title: "No items yet",
+        description: "Items appear here once a lot is cut; packed pieces reach the godown automatically.",
       }}
+      onRowClick={(item) => router.push(`/godown/${item.article.id}`)}
+      rowActions={(item) => (
+        <DropdownMenuItem onClick={() => router.push(`/godown/${item.article.id}`)}>Open item</DropdownMenuItem>
+      )}
       toolbarStart={
-        <div className="flex items-center gap-2 pl-1">
-          <Checkbox
-            id="include-empty"
-            checked={includeEmpty}
-            onCheckedChange={(checked) => table.setFilters({ stock: checked === true ? "all" : "" })}
-          />
-          <Label htmlFor="include-empty" className="text-[13px] font-normal whitespace-nowrap">
-            Include items with no stock
-          </Label>
-        </div>
+        <SegmentedControl
+          aria-label="Show"
+          value={view as (typeof STOCK_VIEWS)[number]["value"]}
+          onValueChange={(value) => table.setFilters({ stock: value })}
+          options={STOCK_VIEWS}
+        />
       }
     />
+  );
+}
+
+/** Items whose names look like the same design, with a one-click way into merging them. */
+function SimilarItems() {
+  const similar = useSimilarItems(true);
+  const [merging, setMerging] = useState<{ targetId: string; sourceIds: string[]; key: number } | null>(null);
+  const [hidden, setHidden] = useState(false);
+  const groups = similar.data ?? [];
+
+  if (hidden || groups.length === 0) return null;
+
+  return (
+    <section
+      className="grid gap-3 rounded-lg border border-warning/35 bg-warning-soft/40 p-4"
+      aria-labelledby="similar-items"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex items-start gap-3">
+          <GitMerge className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+          <div>
+            <h2 id="similar-items" className="text-[13px] font-semibold">
+              {groups.length === 1 ? "1 group of items looks" : `${groups.length} groups of items look`} like the same
+              design
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Merge them so every lot and all stock of the design show as one item.
+            </p>
+          </div>
+        </div>
+        <Button variant="ghost" size="sm" onClick={() => setHidden(true)}>
+          Hide
+        </Button>
+      </div>
+      <ul className="grid gap-2 md:grid-cols-2">
+        {groups.slice(0, 6).map((group) => (
+          <li
+            key={group.items.map((item) => item.id).join()}
+            className="flex items-center justify-between gap-3 rounded-md border bg-card px-3 py-2"
+          >
+            <p className="min-w-0 truncate text-[13px]">
+              {group.items.map((item, index) => (
+                <span key={item.id}>
+                  {index > 0 ? <span className="text-muted-foreground"> · </span> : null}
+                  <span className={index === 0 ? "font-medium" : undefined}>{item.name}</span>
+                </span>
+              ))}
+            </p>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                setMerging({
+                  targetId: group.items[0]!.id,
+                  sourceIds: group.items.slice(1).map((item) => item.id),
+                  key: Date.now(),
+                })
+              }
+            >
+              Review
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {merging ? (
+        <MergeItemsDialog
+          key={merging.key}
+          initial={merging}
+          onOpenChange={(open) => (open ? undefined : setMerging(null))}
+        />
+      ) : null}
+    </section>
   );
 }
 
@@ -823,13 +945,11 @@ const MOVEMENT_COLUMNS: DataColumn<Movement>[] = [
   },
 ];
 
-function MovementsTable() {
+/** Every stock movement; one item's only when articleId is given (its own page). */
+export function MovementsTable({ articleId }: { articleId?: string }) {
   const table = useDataTableState(MOVEMENT_COLUMNS);
-  const moves = useMovements({
-    ...table.params,
-    page: table.page,
-    pageSize: table.pageSize,
-  });
+  const params = articleId ? { ...table.params, articleId } : table.params;
+  const moves = useMovements({ ...params, page: table.page, pageSize: table.pageSize });
 
   return (
     <div className="grid gap-2">
@@ -849,6 +969,7 @@ function MovementsTable() {
         isEmpty={Object.keys(table.params).length === 0}
         empty={{ icon: ClipboardList, title: "No stock movements yet" }}
         exportPath="/godown/movements/export"
+        exportParams={params}
       />
     </div>
   );
@@ -958,7 +1079,8 @@ export function GodownPage() {
   const { data: user } = useCurrentUser();
   const { filters, resetTo: setFilters } = useUrlFilters(["tab"]);
   const tab = (TABS as readonly string[]).includes(filters.tab ?? "") ? filters.tab! : "stock";
-  const summary = useStock({ pageSize: 1 }).data?.summary;
+  const overview = useStock({ pageSize: 1 }).data;
+  const summary = overview?.summary;
   const [dialog, setDialog] = useState<{
     kind: "dispatch" | "adjust";
     articleId: string;
@@ -973,26 +1095,33 @@ export function GodownPage() {
     <RequirePermission permission="godown.view" title="Godown">
       <Page
         title="Godown"
-        description="Finished goods by item and size. Packing brings stock in; dispatches take it out."
+        description="Every item and design with all its lots together: in production, to pack and in the godown. Open an item for its sizes and lots."
         actions={
-          canManage ? (
+          canManage || canMerge ? (
             <>
               {canMerge ? <MergeItemsButton /> : null}
-              <Button variant="outline" onClick={() => setDialog({ kind: "adjust", articleId: "", key: Date.now() })}>
-                Correct a count
-              </Button>
-              <Button
-                onClick={() =>
-                  setDialog({
-                    kind: "dispatch",
-                    articleId: "",
-                    key: Date.now(),
-                  })
-                }
-              >
-                <Truck aria-hidden />
-                Dispatch
-              </Button>
+              {canManage ? (
+                <>
+                  <Button
+                    variant="outline"
+                    onClick={() => setDialog({ kind: "adjust", articleId: "", key: Date.now() })}
+                  >
+                    Correct a count
+                  </Button>
+                  <Button
+                    onClick={() =>
+                      setDialog({
+                        kind: "dispatch",
+                        articleId: "",
+                        key: Date.now(),
+                      })
+                    }
+                  >
+                    <Truck aria-hidden />
+                    Dispatch
+                  </Button>
+                </>
+              ) : null}
             </>
           ) : null
         }
@@ -1023,15 +1152,23 @@ export function GodownPage() {
                   context="Dispatched and counted out"
                   onClick={() => setFilters({ tab: "dispatches" })}
                 />
-                <StatCard label="Items in stock" value={String(summary.items)} context="Items / designs with pieces" />
+                <StatCard
+                  label="To pack"
+                  icon={PackageCheck}
+                  value={(overview?.totals.toPack ?? 0).toLocaleString("en-IN")}
+                  context={`${(overview?.totals.inProduction ?? 0).toLocaleString("en-IN")} still in production`}
+                  tone={overview?.totals.toPack ? "warning" : "default"}
+                  href="/packing"
+                />
               </>
             ) : (
               Array.from({ length: 4 }, (_, index) => <StatCardSkeleton key={index} />)
             )}
           </div>
+          {canMerge ? <SimilarItems /> : null}
           <Tabs value={tab} onValueChange={(value) => setFilters({ tab: value === "stock" ? "" : String(value) })}>
             <TabsList>
-              <TabsTrigger value="stock">Stock</TabsTrigger>
+              <TabsTrigger value="stock">Items</TabsTrigger>
               <TabsTrigger value="movements">In & out</TabsTrigger>
               <TabsTrigger value="dispatches">Dispatches</TabsTrigger>
             </TabsList>

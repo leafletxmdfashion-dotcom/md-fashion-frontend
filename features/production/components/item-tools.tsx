@@ -277,11 +277,18 @@ export function ItemPicker({
 }
 
 /** Merges near-duplicate items into one: their lots and godown stock move to the item kept. */
-export function MergeItemsDialog({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
+export function MergeItemsDialog({
+  onOpenChange,
+  initial,
+}: {
+  onOpenChange: (open: boolean) => void;
+  /** Preselected, e.g. a group of look-alikes the Godown screen suggested. */
+  initial?: { targetId: string; sourceIds: string[] };
+}) {
   const articles = useArticleOptions();
   const merge = useMergeArticles();
-  const [targetId, setTargetId] = useState("");
-  const [sources, setSources] = useState<Set<string>>(new Set());
+  const [targetId, setTargetId] = useState(initial?.targetId ?? "");
+  const [sources, setSources] = useState<Set<string>>(new Set(initial?.sourceIds));
   const [error, setError] = useState<string | null>(null);
   const items = useMemo(() => articles.data ?? [], [articles.data]);
   const target = items.find((item) => item.id === targetId);
