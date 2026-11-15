@@ -41,7 +41,10 @@ const nextConfig: NextConfig = {
   },
   // Fabrics are created from purchases now; the old Fabric Master address shows stock instead.
   async redirects() {
-    return [{ source: "/fabric", destination: "/fabric/ledger", permanent: false }];
+    return [
+      { source: "/fabric", destination: "/fabric/ledger", permanent: false },
+      { source: "/jogadi", destination: "/teams", permanent: true },
+    ];
   },
   async rewrites() {
     return [{ source: "/api/v1/:path*", destination: `${API_URL}/api/v1/:path*` }];

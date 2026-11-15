@@ -6,32 +6,43 @@ export type SplitMethod = "EQUAL" | "PERCENT" | "AMOUNT";
 
 export type ReworkStatus = "PENDING" | "ASSIGNED" | "IN_PROGRESS" | "COMPLETED" | "FAILED" | "CANCELLED";
 
+export type TeamKind = "JOGADI" | "PACKING";
+
 export interface TeamMember {
   karigarId: string;
+  /** K-001 */
+  code: string;
   name: string;
   category: KarigarCategory;
   active: boolean;
-  /** Null for every member: earnings split equally. */
-  sharePercent: number | null;
   joinedAt: string;
 }
 
+/** A team of karigars: Jogadi (stitching) or Packing. Earnings split equally over the members. */
 export interface JogadiTeam {
   id: string;
   code: string;
+  kind: TeamKind;
   name: string;
   active: boolean;
   notes: string | null;
+  createdAt: string;
   members: TeamMember[];
-  /** Pieces issued to the team and not yet received back. */
+  /** Jogadi: pieces issued to the team and not yet received back. */
   piecesHeld: number;
+  /** Packing: pieces the team packed this month. */
+  packedThisMonth: number;
 }
 
+export type Team = JogadiTeam;
+
 export interface TeamInput {
+  /** Chosen once, when the team is made. */
+  kind?: TeamKind;
   name: string;
   active: boolean;
   notes: string | null;
-  members: { karigarId: string; sharePercent: number | null }[];
+  members: { karigarId: string }[];
 }
 
 export interface AvailableLot {

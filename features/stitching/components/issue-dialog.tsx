@@ -86,7 +86,7 @@ export function IssueDialog({
   onIssued: (issueId: string) => void;
 }) {
   const lots = useAvailableLots("");
-  const teams = useTeams({ activeOnly: true });
+  const teams = useTeams({ activeOnly: true, kind: "JOGADI" });
   const create = useCreateIssue();
   const [lotId, setLotId] = useState(defaultLotId);
   const [operation, setOperation] = useState("Full stitching");
@@ -381,8 +381,8 @@ export function IssueDialog({
               {teams.data?.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
                   No active teams.{" "}
-                  <Link href="/jogadi" className="text-link hover:underline">
-                    Create one in Jogadi Teams
+                  <Link href="/teams?kind=JOGADI" className="text-link hover:underline">
+                    Create one in Teams
                   </Link>
                   .
                 </p>

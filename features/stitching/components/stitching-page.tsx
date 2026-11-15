@@ -198,7 +198,7 @@ export function StitchingPage() {
   const { team, lotId, ...columnParams } = table.params;
   const params = { ...columnParams, teamId: team, lotId };
   const issues = useIssues({ ...params, page: table.page, pageSize: table.pageSize });
-  const teams = useTeams();
+  const teams = useTeams({ kind: "JOGADI" });
   const rework = useRework({ page: 1, pageSize: 1 });
   const [selected, setSelected] = useState<string | null>(null);
   const [issuing, setIssuing] = useState(0);
@@ -258,7 +258,7 @@ export function StitchingPage() {
                 icon={UsersRound}
                 value={String(teams.data?.filter((item) => item.active).length ?? 0)}
                 context="active"
-                href="/jogadi"
+                href="/teams?kind=JOGADI"
               />
             </div>
           )}

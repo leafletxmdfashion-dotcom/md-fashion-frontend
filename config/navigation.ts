@@ -106,8 +106,8 @@ export const navigation: NavGroup[] = [
         permission: "karigar.view",
       },
       {
-        title: "Jogadi Teams",
-        href: "/jogadi",
+        title: "Teams",
+        href: "/teams",
         icon: UsersRound,
         permission: "karigar.view",
       },

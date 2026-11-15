@@ -5,12 +5,16 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { productionKeys } from "@/features/production/api/production.api";
 
 import { stitchingApi, stitchingKeys } from "../api/stitching.api";
-import type { ListFilters } from "../types/stitching.types";
+import type { ListFilters, TeamKind } from "../types/stitching.types";
 
-export function useTeams({ activeOnly = false, enabled = true }: { activeOnly?: boolean; enabled?: boolean } = {}) {
+export function useTeams({
+  activeOnly = false,
+  kind,
+  enabled = true,
+}: { activeOnly?: boolean; kind?: TeamKind; enabled?: boolean } = {}) {
   return useQuery({
-    queryKey: stitchingKeys.teams(activeOnly),
-    queryFn: ({ signal }) => stitchingApi.teams(activeOnly, signal),
+    queryKey: stitchingKeys.teams(activeOnly, kind),
+    queryFn: ({ signal }) => stitchingApi.teams(activeOnly, kind, signal),
     enabled,
   });
 }

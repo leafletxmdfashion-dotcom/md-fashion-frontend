@@ -1,6 +1,5 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import { Boxes, Loader2, Package, PackageCheck, Timer, Undo2, Users, Wallet, Wand2 } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -23,6 +22,7 @@ import {
 } from "@/components/ui/dialog";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -31,11 +31,11 @@ import { RequirePermission } from "@/features/auth/components/require-permission
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate, todayISO } from "@/features/fabric/lib/format";
-import { useKarigarOptions } from "@/features/production/hooks/use-production";
-import { CATEGORY_LABEL, karigarCode, moneyText } from "@/features/production/lib/format";
+import { moneyText } from "@/features/production/lib/format";
+import { useTeams } from "@/features/stitching/hooks/use-stitching";
 import { pieces } from "@/features/stitching/lib/format";
 import { useUrlFilters } from "@/hooks/use-url-filters";
-import { api, ApiError, unwrap, type ApiSuccess } from "@/lib/api-client";
+import { ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 
 import {
@@ -47,6 +47,7 @@ import {
   usePackingLines,
   usePackingQueue,
   usePackingSummary,
+  useLastPackingRate,
   useReversePacking,
   type PackingEntryRow,
   type PackerRow,
@@ -63,43 +64,33 @@ const count = (text: string | undefined) => (text?.trim() ? Number(text) : 0);
 
 const monthStart = () => `${todayISO().slice(0, 8)}01`;
 
-/** The packer's pay setup, to show what an entry will earn before it is posted. */
-function usePackerPay(id: string) {
-  return useQuery({
-    queryKey: ["packing", "packer-pay", id],
-    queryFn: async ({ signal }) =>
-      (
-        await unwrap(
-          api.get<ApiSuccess<{ karigar: { payMode: string; payRate: number | null } }>>(`/karigars/${id}`, { signal }),
-        )
-      ).karigar,
-    enabled: Boolean(id),
-  });
-}
-
 function PackDialog({ defaultLotId, onOpenChange }: { defaultLotId: string; onOpenChange: (open: boolean) => void }) {
   const { data: user } = useCurrentUser();
+  const showMoney = hasPermission(user, "costing.view");
   const queue = usePackingQueue();
-  const people = useKarigarOptions();
+  const teams = useTeams({ activeOnly: true, kind: "PACKING" });
   const pack = usePack();
   const [lotId, setLotId] = useState(defaultLotId);
-  const [packerId, setPackerId] = useState("");
+  const [teamId, setTeamId] = useState("");
+  const [rate, setRate] = useState("");
+  const [rateTouched, setRateTouched] = useState(false);
   const [date, setDate] = useState(todayISO());
   const [notes, setNotes] = useState("");
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const pay = usePackerPay(hasPermission(user, "karigar.view") ? packerId : "");
+  const lastRate = useLastPackingRate(lotId, teamId, showMoney);
 
   const lot = queue.data?.lots.find((item) => item.lot.id === lotId);
+  const team = teams.data?.find((item) => item.id === teamId);
   const sizes = (lot?.sizes ?? []).filter((size) => size.waiting > 0);
   const total = sizes.reduce((sum, size) => sum + Math.max(0, count(quantities[size.size]) || 0), 0);
-  // Packers first, then everyone else who may pack.
-  const packers = [...(people.data ?? [])].sort(
-    (a, b) => Number(b.category === "PACKER") - Number(a.category === "PACKER") || a.name.localeCompare(b.name),
-  );
-  const rate = pay.data?.payMode === "PER_PIECE" ? pay.data.payRate : pay.data ? 0 : null;
   const anyTyped = Object.values(quantities).some((value) => value.trim() !== "");
+  // Until typed, the rate follows the one last used for this item (same team first).
+  const shownRate = rateTouched ? rate : (lastRate.data ?? rate);
+  const rateValue = shownRate.trim() === "" ? null : Number(shownRate);
+  const members = team?.members.length ?? 0;
+  const payPaisa = rateValue !== null && Number.isFinite(rateValue) ? Math.round(rateValue * 100) * total : null;
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -109,7 +100,11 @@ function PackDialog({ defaultLotId, onOpenChange }: { defaultLotId: string; onOp
 
     if (!lotId) next.lotId = "Choose a lot.";
 
-    if (!packerId) next.packerId = "Choose who packed.";
+    if (!teamId) next.teamId = "Choose the packing team.";
+
+    if (rateValue === null) next.rate = "Enter the rate per piece.";
+    else if (!Number.isFinite(rateValue) || rateValue < 0) next.rate = "Enter a rate of 0 or more.";
+    else if (Math.abs(Math.round(rateValue * 100) - rateValue * 100) > 1e-6) next.rate = "Use at most 2 decimals.";
 
     for (const size of sizes) {
       const value = count(quantities[size.size]);
@@ -129,17 +124,15 @@ function PackDialog({ defaultLotId, onOpenChange }: { defaultLotId: string; onOp
     try {
       const entry = await pack.mutateAsync({
         lotId,
-        packerId,
+        teamId,
+        rate: rateValue!,
         packDate: date,
         notes: notes.trim() || null,
-        lines: sent.map((size) => ({
-          sizeLabel: size.size,
-          quantity: count(quantities[size.size]),
-        })),
+        lines: sent.map((size) => ({ sizeLabel: size.size, quantity: count(quantities[size.size]) })),
       });
 
       toast.success(
-        `${packingNumber(entry.number)}: ${pieces(entry.pieces)} packed by ${entry.packer.name}` +
+        `${packingNumber(entry.number)}: ${pieces(entry.pieces)} packed by ${entry.packedBy.name}` +
           (entry.earning !== null ? `, earns ${moneyText(entry.earning)}.` : ". Sent to the godown."),
       );
       onOpenChange(false);
@@ -164,19 +157,17 @@ function PackDialog({ defaultLotId, onOpenChange }: { defaultLotId: string; onOp
         <DialogHeader>
           <DialogTitle>Pack pieces</DialogTitle>
           <DialogDescription>
-            Good pieces from stitching, packed by size. They go into the godown and the packer is paid per piece.
+            Good pieces from stitching, packed by size by a packing team. They go into the godown and the team is paid
+            per piece, split equally.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-5">
           {formError ? <FormAlert>{formError}</FormAlert> : null}
 
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2">
             <Field id="pack-lot" label="Lot" error={errors.lotId}>
               <Select
-                items={(queue.data?.lots ?? []).map((item) => ({
-                  value: item.lot.id,
-                  label: item.lot.lotNumber,
-                }))}
+                items={(queue.data?.lots ?? []).map((item) => ({ value: item.lot.id, label: item.lot.lotNumber }))}
                 value={lotId || null}
                 onValueChange={(value) => {
                   setLotId(value ?? "");
@@ -203,34 +194,63 @@ function PackDialog({ defaultLotId, onOpenChange }: { defaultLotId: string; onOp
                 </SelectContent>
               </Select>
             </Field>
-            <Field id="pack-packer" label="Packed by" error={errors.packerId}>
+            <Field id="pack-team" label="Packing team" error={errors.teamId}>
               <Select
-                items={packers.map((person) => ({
-                  value: person.id,
-                  label: person.name,
-                }))}
-                value={packerId || null}
-                onValueChange={(value) => setPackerId(value ?? "")}
+                items={(teams.data ?? []).map((item) => ({ value: item.id, label: item.name }))}
+                value={teamId || null}
+                onValueChange={(value) => setTeamId(value ?? "")}
               >
-                <SelectTrigger id="pack-packer" className="w-full" aria-invalid={errors.packerId ? true : undefined}>
-                  <SelectValue placeholder={people.isLoading ? "Loading…" : "Choose who packed"} />
+                <SelectTrigger id="pack-team" className="w-full" aria-invalid={errors.teamId ? true : undefined}>
+                  <SelectValue placeholder={teams.isLoading ? "Loading…" : "Choose a packing team"} />
                 </SelectTrigger>
                 <SelectContent>
-                  {packers.map((person) => (
+                  {(teams.data ?? []).map((item) => (
                     <SelectItem
-                      key={person.id}
-                      value={person.id}
+                      key={item.id}
+                      value={item.id}
                       description={
                         <>
-                          {karigarCode(person.number)} · {CATEGORY_LABEL[person.category]}
+                          {item.code} · {item.members.map((member) => member.name).join(", ")}
                         </>
                       }
                     >
-                      {person.name}
+                      {item.name}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+              {teams.data?.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  No packing teams yet.{" "}
+                  <Link href="/teams?kind=PACKING" className="text-link hover:underline">
+                    Make one in Teams
+                  </Link>
+                  .
+                </p>
+              ) : null}
+            </Field>
+            <Field
+              id="pack-rate"
+              label="Rate per piece"
+              error={errors.rate}
+              description={!rateTouched && lastRate.data ? "Last rate used for this item" : undefined}
+            >
+              <InputGroup>
+                <InputGroupAddon>
+                  <InputGroupText>Rs</InputGroupText>
+                </InputGroupAddon>
+                <InputGroupInput
+                  {...fieldProps("pack-rate", errors.rate)}
+                  inputMode="decimal"
+                  placeholder="0.00"
+                  className="tabular-nums"
+                  value={shownRate}
+                  onChange={(event) => {
+                    setRateTouched(true);
+                    setRate(event.target.value);
+                  }}
+                />
+              </InputGroup>
             </Field>
             <Field id="pack-date" label="Date">
               <Input
@@ -242,6 +262,17 @@ function PackDialog({ defaultLotId, onOpenChange }: { defaultLotId: string; onOp
               />
             </Field>
           </div>
+
+          {team ? (
+            <div className="flex flex-wrap items-center gap-1.5 text-[13px]" aria-label="Team members">
+              <span className="text-muted-foreground">Paid to</span>
+              {team.members.map((member) => (
+                <span key={member.karigarId} className="rounded-md border px-2 py-0.5">
+                  {member.name}
+                </span>
+              ))}
+            </div>
+          ) : null}
 
           {lotId ? (
             <div className="grid gap-2">
@@ -292,12 +323,7 @@ function PackDialog({ defaultLotId, onOpenChange }: { defaultLotId: string; onOp
                             placeholder="0"
                             className="h-8 text-right tabular-nums"
                             value={quantities[size.size] ?? ""}
-                            onChange={(e) =>
-                              setQuantities((current) => ({
-                                ...current,
-                                [size.size]: e.target.value,
-                              }))
-                            }
+                            onChange={(e) => setQuantities((current) => ({ ...current, [size.size]: e.target.value }))}
                           />
                         </td>
                       </tr>
@@ -309,18 +335,15 @@ function PackDialog({ defaultLotId, onOpenChange }: { defaultLotId: string; onOp
             </div>
           ) : null}
 
-          {/* Pay per piece, highlighted: what this entry adds to the packer's account. */}
-          {packerId && total > 0 && rate !== null && rate !== undefined ? (
+          {/* What this entry pays: the total, and roughly each member's equal share. */}
+          {team && total > 0 && payPaisa !== null ? (
             <div className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg border border-success/30 bg-success/10 px-4 py-3">
               <span className="text-[13px]">
-                Paid per piece: {pieces(total)} × {moneyText(rate)}
+                {pieces(total)} × {moneyText(rateValue!)}
+                {members > 1 ? ` · about ${moneyText(Math.floor(payPaisa / members) / 100)} each × ${members}` : ""}
               </span>
-              <strong className="text-base text-success tabular-nums">
-                {moneyText((Math.round(rate * 100) * total) / 100)}
-              </strong>
+              <strong className="text-base text-success tabular-nums">{moneyText(payPaisa / 100)}</strong>
             </div>
-          ) : packerId && total > 0 ? (
-            <p className="text-[13px] text-muted-foreground">Paid per piece at the packer&apos;s rate.</p>
           ) : null}
 
           <Field id="pack-notes" label="Notes" description="Optional">
@@ -391,7 +414,7 @@ function EntryDialog({
         <DialogHeader>
           <DialogTitle>{data ? packingNumber(data.number) : "Packing entry"}</DialogTitle>
           <DialogDescription>
-            {data ? `${data.lot.lotNumber} · ${data.lot.articleName} · packed by ${data.packer.name}` : "Loading…"}
+            {data ? `${data.lot.lotNumber} · ${data.lot.articleName} · packed by ${data.packedBy.name}` : "Loading…"}
           </DialogDescription>
         </DialogHeader>
         {entry.isLoading || !data ? (
@@ -426,6 +449,19 @@ function EntryDialog({
                 </li>
               ))}
             </ul>
+            {data.members.length > 0 ? (
+              <div className="grid gap-1.5">
+                <p className="text-xs font-medium text-muted-foreground">Team when packed · split equally</p>
+                <ul className="divide-y rounded-lg border">
+                  {data.members.map((member) => (
+                    <li key={member.karigarId} className="flex justify-between px-3 py-1.5">
+                      <span>{member.name}</span>
+                      <span className="tabular-nums">{member.earning === null ? "" : moneyText(member.earning)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             {data.notes ? <p className="text-muted-foreground">{data.notes}</p> : null}
             <p className="text-xs text-muted-foreground">
               Recorded by {data.createdBy}
@@ -433,23 +469,21 @@ function EntryDialog({
                 ? ` · reversed ${formatDate(data.reversal.at.slice(0, 10))} by ${data.reversal.by}: ${data.reversal.reason}`
                 : ""}
             </p>
-            {canReverse && data.status === "POSTED" ? (
-              reversing ? (
-                <div className="grid gap-2">
-                  {error ? <FormAlert>{error}</FormAlert> : null}
-                  <Field
-                    id="pack-reverse"
-                    label="Why reverse?"
-                    description="Pieces go back to packing; pay is taken back."
-                  >
-                    <Input
-                      {...fieldProps("pack-reverse", undefined)}
-                      value={reason}
-                      onChange={(e) => setReason(e.target.value)}
-                    />
-                  </Field>
-                </div>
-              ) : null
+            {canReverse && data.status === "POSTED" && reversing ? (
+              <div className="grid gap-2">
+                {error ? <FormAlert>{error}</FormAlert> : null}
+                <Field
+                  id="pack-reverse"
+                  label="Why reverse?"
+                  description="Pieces go back to packing; every member's pay is taken back."
+                >
+                  <Input
+                    {...fieldProps("pack-reverse", undefined)}
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                  />
+                </Field>
+              </div>
             ) : null}
           </div>
         )}
@@ -644,7 +678,7 @@ function entryColumns(showMoney: boolean): DataColumn<PackingEntryRow>[] {
       sortable: true,
       filter: { type: "text", placeholder: "Name contains…" },
       skeleton: { width: "w-24" },
-      cell: (row) => row.packer.name,
+      cell: (row) => row.packedBy.name,
     },
     {
       id: "sizes",
@@ -699,7 +733,9 @@ function entryColumns(showMoney: boolean): DataColumn<PackingEntryRow>[] {
 
 function EntriesTable({ showMoney, onOpen }: { showMoney: boolean; onOpen: (id: string) => void }) {
   const columns = entryColumns(showMoney);
-  const table = useDataTableState(columns);
+  const table = useDataTableState(columns, ["teamId"]);
+  const teams = useTeams({ kind: "PACKING", enabled: Boolean(table.filters.teamId) });
+  const team = teams.data?.find((item) => item.id === table.filters.teamId);
   const entries = usePackingEntries({
     ...table.params,
     page: table.page,
@@ -720,7 +756,7 @@ function EntriesTable({ showMoney, onOpen }: { showMoney: boolean; onOpen: (id: 
         error={entries.error}
         onRetry={() => void entries.refetch()}
         searchLabel="Search packing"
-        searchPlaceholder="Search lot, item, packer, PK-no…"
+        searchPlaceholder="Search lot, item, team, PK-no…"
         isEmpty={Object.keys(table.params).length === 0}
         empty={{
           icon: Package,
@@ -728,6 +764,11 @@ function EntriesTable({ showMoney, onOpen }: { showMoney: boolean; onOpen: (id: 
           description: "Every packing entry appears here.",
         }}
         exportPath="/packing/entries/export"
+        extraFilters={
+          table.filters.teamId
+            ? [{ label: "Team", value: team?.name ?? "…", onClear: () => table.setFilters({ teamId: "" }) }]
+            : []
+        }
         onRowClick={(row) => onOpen(row.id)}
         rowActions={(row) => <DropdownMenuItem onClick={() => onOpen(row.id)}>Open</DropdownMenuItem>}
       />
@@ -750,7 +791,7 @@ const LINE_COLUMNS: DataColumn<PackingLineRow>[] = [
     sortable: true,
     filter: { type: "text", placeholder: "Name contains…" },
     skeleton: { width: "w-24" },
-    cell: (row) => <span className="font-medium">{row.packer.name}</span>,
+    cell: (row) => <span className="font-medium">{row.packedBy.name}</span>,
   },
   {
     id: "item",
@@ -808,7 +849,7 @@ function LinesTable() {
         error={lines.error}
         onRetry={() => void lines.refetch()}
         searchLabel="Search packed sizes"
-        searchPlaceholder="Search packer, lot, item or size…"
+        searchPlaceholder="Search team, lot, item or size…"
         isEmpty={Object.keys(table.params).length === 0}
         empty={{ icon: Boxes, title: "No pieces packed yet" }}
         exportPath="/packing/lines/export"
@@ -843,14 +884,27 @@ function staffColumns(showMoney: boolean): DataColumn<PackerRow>[] {
       skeleton: { sub: true, width: "w-28" },
       cell: (row) => (
         <>
-          <Link
-            href={`/karigar/payments?person=${row.id}`}
-            className="font-medium hover:underline"
-            onClick={(event) => event.stopPropagation()}
-          >
-            {row.name}
-          </Link>
-          <p className="text-xs text-muted-foreground">{karigarCode(row.number)}</p>
+          {row.kind === "TEAM" ? (
+            <Link
+              href={`/packing?tab=entries&teamId=${row.id}`}
+              className="font-medium hover:underline"
+              onClick={(event) => event.stopPropagation()}
+            >
+              {row.name}
+            </Link>
+          ) : (
+            <Link
+              href={`/karigar/payments?person=${row.id}`}
+              className="font-medium hover:underline"
+              onClick={(event) => event.stopPropagation()}
+            >
+              {row.name}
+            </Link>
+          )}
+          <p className="max-w-56 truncate text-xs text-muted-foreground" title={row.members ?? undefined}>
+            {row.code}
+            {row.members ? ` · ${row.members}` : ""}
+          </p>
         </>
       ),
     },
@@ -947,15 +1001,15 @@ function StaffTable({ showMoney }: { showMoney: boolean }) {
       isPlaceholderData={staff.isPlaceholderData}
       error={staff.error}
       onRetry={() => void staff.refetch()}
-      searchLabel="Search packers"
-      searchPlaceholder="Search packer or item…"
+      searchLabel="Search teams"
+      searchPlaceholder="Search team, member or item…"
       exportPath="/packing/staff/export"
       exportParams={params}
       isEmpty={staff.data?.total === 0 && period === "all" && Object.keys(columnParams).length === 0}
       empty={{
         icon: Users,
         title: "No packing yet",
-        description: "Each packer's pieces and pay appear here.",
+        description: "Each packing team's pieces and pay appear here.",
       }}
       toolbarStart={
         <div className="flex flex-wrap items-center gap-2">
@@ -1079,7 +1133,7 @@ export function PackingPage() {
             <TabsList>
               <TabsTrigger value="queue">To pack</TabsTrigger>
               <TabsTrigger value="entries">Packing entries</TabsTrigger>
-              <TabsTrigger value="staff">By packer</TabsTrigger>
+              <TabsTrigger value="staff">By team</TabsTrigger>
               <TabsTrigger value="sizes">By item & size</TabsTrigger>
             </TabsList>
           </Tabs>

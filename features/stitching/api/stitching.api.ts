@@ -12,11 +12,12 @@ import type {
   RejectPage,
   ReworkPage,
   TeamInput,
+  TeamKind,
 } from "../types/stitching.types";
 
 export const stitchingKeys = {
   all: ["stitching"] as const,
-  teams: (activeOnly: boolean) => [...stitchingKeys.all, "teams", activeOnly] as const,
+  teams: (activeOnly: boolean, kind?: TeamKind) => [...stitchingKeys.all, "teams", activeOnly, kind ?? "ALL"] as const,
   lots: (search: string) => [...stitchingKeys.all, "lots", search] as const,
   balance: (lotId: string) => [...stitchingKeys.all, "balance", lotId] as const,
   issues: (filters: ListFilters) => [...stitchingKeys.all, "issues", filters] as const,
@@ -35,18 +36,18 @@ function params(filters: ListFilters) {
 const POSTING = { timeout: 60_000 };
 
 export const stitchingApi = {
-  async teams(activeOnly: boolean, signal?: AbortSignal): Promise<JogadiTeam[]> {
-    const query = activeOnly ? { active: "true" } : {};
+  async teams(activeOnly: boolean, kind: TeamKind | undefined, signal?: AbortSignal): Promise<JogadiTeam[]> {
+    const query = params({ active: activeOnly ? "true" : undefined, kind });
 
-    return (await unwrap(api.get<ApiSuccess<{ teams: JogadiTeam[] }>>("/jogadi", { params: query, signal }))).teams;
+    return (await unwrap(api.get<ApiSuccess<{ teams: JogadiTeam[] }>>("/teams", { params: query, signal }))).teams;
   },
 
   async createTeam(input: TeamInput): Promise<JogadiTeam> {
-    return (await unwrap(api.post<ApiSuccess<{ team: JogadiTeam }>>("/jogadi", input))).team;
+    return (await unwrap(api.post<ApiSuccess<{ team: JogadiTeam }>>("/teams", input))).team;
   },
 
   async updateTeam({ id, ...input }: TeamInput & { id: string }): Promise<JogadiTeam> {
-    return (await unwrap(api.put<ApiSuccess<{ team: JogadiTeam }>>(`/jogadi/${id}`, input))).team;
+    return (await unwrap(api.put<ApiSuccess<{ team: JogadiTeam }>>(`/teams/${id}`, input))).team;
   },
 
   async lots(search: string, signal?: AbortSignal): Promise<AvailableLot[]> {
