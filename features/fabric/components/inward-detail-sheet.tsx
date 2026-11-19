@@ -1,7 +1,7 @@
 "use client";
 
 import { format } from "date-fns";
-import { Loader2, Undo2 } from "lucide-react";
+import { Loader2, ReceiptText, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -23,10 +23,13 @@ import type { Inward } from "../types/fabric.types";
 export function InwardDetailSheet({
   inward,
   canReverse,
+  onAddBill,
   onOpenChange,
 }: {
   inward: Inward | null;
   canReverse: boolean;
+  /** Shown for a purchase still waiting for its bill, to people who may add it. */
+  onAddBill?: (inward: Inward) => void;
   onOpenChange: (open: boolean) => void;
 }) {
   const reverse = useReverseInward();
@@ -73,6 +76,8 @@ export function InwardDetailSheet({
                 <span className="font-mono text-xs text-muted-foreground">{inwardNumber(inward.number)}</span>
                 {inward.reversal ? (
                   <StatusChip tone="danger">Reversed</StatusChip>
+                ) : inward.billStatus === "PENDING" ? (
+                  <StatusChip tone="warning">Bill pending</StatusChip>
                 ) : (
                   <StatusChip tone="success">Posted</StatusChip>
                 )}
@@ -82,12 +87,20 @@ export function InwardDetailSheet({
                 Purchased on {formatDate(inward.inwardDate)}
                 {inward.supplier ? ` from ${inward.supplier}` : ""}
               </SheetDescription>
-              {canReverse && !inward.reversal && !reversing ? (
+              {(canReverse || onAddBill) && !inward.reversal && !reversing ? (
                 <div className="mt-3 flex gap-2">
-                  <Button size="sm" variant="outline" onClick={() => setReversing(true)}>
-                    <Undo2 aria-hidden />
-                    Reverse purchase
-                  </Button>
+                  {onAddBill && inward.billStatus === "PENDING" ? (
+                    <Button size="sm" onClick={() => onAddBill(inward)}>
+                      <ReceiptText aria-hidden />
+                      Add bill
+                    </Button>
+                  ) : null}
+                  {canReverse ? (
+                    <Button size="sm" variant="outline" onClick={() => setReversing(true)}>
+                      <Undo2 aria-hidden />
+                      Reverse purchase
+                    </Button>
+                  ) : null}
                 </div>
               ) : null}
             </SheetHeader>
@@ -158,6 +171,13 @@ export function InwardDetailSheet({
                   </DetailRow>
                   <DetailRow label="Supplier">{inward.supplier}</DetailRow>
                   <DetailRow label="Invoice / bill">{inward.invoiceRef}</DetailRow>
+                  <DetailRow label="Bill">
+                    {inward.billStatus === "PENDING"
+                      ? "Not received yet"
+                      : inward.billed
+                        ? `Added ${formatDate(inward.billed.at.slice(0, 10))}${inward.billed.by ? ` by ${inward.billed.by}` : ""}`
+                        : "With the purchase"}
+                  </DetailRow>
                   <DetailRow label="Notes">{inward.notes}</DetailRow>
                 </DetailList>
               </DetailSection>

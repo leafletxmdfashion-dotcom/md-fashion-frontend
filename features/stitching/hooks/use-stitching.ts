@@ -106,6 +106,8 @@ export const useCreateIssue = () => useStitchingMutation(stitchingApi.createIssu
 
 export const useReverseIssue = () => useStitchingMutation(stitchingApi.reverseIssue);
 
+export const useSetIssueRate = () => useStitchingMutation(stitchingApi.setRate);
+
 export const useReceive = () => useStitchingMutation(stitchingApi.receive);
 
 export const useReverseReceipt = () => useStitchingMutation(stitchingApi.reverseReceipt);

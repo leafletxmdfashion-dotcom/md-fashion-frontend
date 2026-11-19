@@ -37,7 +37,7 @@ test("an owner makes a packing team on the Teams page", async ({ page }) => {
   await signIn(page, "owner@garment.test");
 
   for (const name of ["Zara Packer", "Zoya Packer"]) {
-    await api(page, "/api/v1/karigars", { name, category: "PACKER", payMode: "PER_PIECE", payRate: 0 });
+    await api(page, "/api/v1/karigars", { name, category: "PACKING_STAFF", payMode: "PER_PIECE", payRate: 0 });
   }
 
   await page.goto("/teams");

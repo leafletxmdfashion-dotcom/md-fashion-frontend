@@ -62,10 +62,10 @@ test("admin runs a lot from cutting to dispatch and pays the people", async ({ p
     ).karigar!.id;
 
   await person("Kamal Cutter", "CUTTING_MASTER");
-  const ram = await person("Ram Tailor", "TAILOR");
-  const sita = await person("Sita Tailor", "TAILOR");
+  const ram = await person("Ram Tailor", "KARIGAR");
+  const sita = await person("Sita Tailor", "KARIGAR");
 
-  const puja = await person("Puja Packer", "PACKER", 2);
+  const puja = await person("Puja Packer", "PACKING_STAFF", 2);
   await api(page, "/api/v1/teams", { kind: "PACKING", name: "Puja Packing", members: [{ karigarId: puja }] });
   await api(page, "/api/v1/teams", {
     name: "Ram Jogadi",

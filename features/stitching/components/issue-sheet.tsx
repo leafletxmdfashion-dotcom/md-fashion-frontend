@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2, PackageCheck, Undo2 } from "lucide-react";
+import { BadgeIndianRupee, Loader2, PackageCheck, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -19,10 +19,11 @@ import { formatDate } from "@/features/fabric/lib/format";
 import { moneyText } from "@/features/production/lib/format";
 import { ApiError } from "@/lib/api-client";
 
-import { useIssue, useReverseIssue, useReverseReceipt } from "../hooks/use-stitching";
+import { useIssue, useReverseIssue, useReverseReceipt, useSetIssueRate } from "../hooks/use-stitching";
 import { issueNumber, lineLabel, pieces, receiptNumber } from "../lib/format";
 import type { IssueDetail } from "../types/stitching.types";
 import { ReceiveDialog } from "./receive-dialog";
+import { RateHistory, SetRateForm } from "./set-rate-form";
 
 type Reversing = { kind: "issue" } | { kind: "receipt"; id: string; number: number } | null;
 
@@ -103,11 +104,14 @@ export function IssueSheet({
   const query = useIssue(issueId ?? undefined);
   const [receiving, setReceiving] = useState(0);
   const [reversing, setReversing] = useState<Reversing>(null);
+  const [rating, setRating] = useState(false);
+  const setRate = useSetIssueRate();
   const issue = query.data;
 
   const can = {
     receive: hasPermission(user, "stitching.receive"),
     reverse: hasPermission(user, "stitching.reverse"),
+    rate: hasPermission(user, "rates.manage") && hasPermission(user, "costing.view"),
   };
 
   const holding = issue ? issue.lines.reduce((sum, line) => sum + line.outstanding, 0) : 0;
@@ -120,6 +124,8 @@ export function IssueSheet({
   const received = issue ? issue.lines.reduce((sum, line) => sum + line.received, 0) : 0;
   const canReceive = issue?.status === "POSTED" && can.receive && holding > 0;
   const canReverseIssue = issue?.status === "POSTED" && can.reverse && posted.length === 0;
+  const canRate = issue?.status === "POSTED" && can.rate;
+  const goodPaid = posted.reduce((sum, receipt) => sum + receipt.good, 0);
 
   return (
     <Sheet
@@ -152,20 +158,34 @@ export function IssueSheet({
                 ) : (
                   <StatusChip tone="success">Done</StatusChip>
                 )}
+                {issue.status === "POSTED" && issue.ratePending ? (
+                  <StatusChip tone="warning">Rate pending</StatusChip>
+                ) : null}
               </div>
               <SheetTitle>
                 {issue.lot.lotNumber} · {issue.lot.articleName}
               </SheetTitle>
               <SheetDescription>
                 {issue.operation}, issued to {issue.team.name} on {formatDate(issue.date)}
-                {issue.rate !== null ? ` at ${moneyText(issue.rate)} a piece` : ""}.
+                {issue.rate !== null ? ` at ${moneyText(issue.rate)} a piece` : ""}
+                {issue.ratePending ? "; the rate is still to be set, so nothing is paid yet" : ""}.
               </SheetDescription>
-              {canReceive || canReverseIssue ? (
+              {canReceive || canReverseIssue || canRate ? (
                 <div className="mt-3 flex flex-wrap gap-2">
                   {canReceive ? (
                     <Button size="sm" onClick={() => setReceiving(Date.now())}>
                       <PackageCheck aria-hidden />
                       Receive pieces
+                    </Button>
+                  ) : null}
+                  {canRate ? (
+                    <Button
+                      size="sm"
+                      variant={issue.ratePending ? "default" : "outline"}
+                      onClick={() => setRating(true)}
+                    >
+                      <BadgeIndianRupee aria-hidden />
+                      {issue.ratePending ? "Set rate" : "Change rate"}
                     </Button>
                   ) : null}
                   {canReverseIssue ? (
@@ -187,6 +207,18 @@ export function IssueSheet({
                 ]}
               />
 
+              {rating ? (
+                <SetRateForm
+                  current={issue.rate}
+                  paidPieces={goodPaid}
+                  onSave={async (input) => {
+                    await setRate.mutateAsync({ id: issue.id, ...input });
+                    toast.success(`${issueNumber(issue.number)}: rate saved at ${moneyText(input.rate)} a piece.`);
+                  }}
+                  onDone={() => setRating(false)}
+                />
+              ) : null}
+
               {reversing ? <ReverseForm target={reversing} issue={issue} onDone={() => setReversing(null)} /> : null}
 
               <DetailSection title="Pieces">
@@ -203,9 +235,7 @@ export function IssueSheet({
                     <tbody className="divide-y border-t">
                       {issue.lines.map((line) => (
                         <tr key={line.id}>
-                          <td className="px-4 py-2">
-                            {lineLabel(line.colour, line.sizeLabel)}
-                          </td>
+                          <td className="px-4 py-2">{lineLabel(line.colour, line.sizeLabel)}</td>
                           <td className="px-4 py-2 text-right tabular-nums">{line.quantity}</td>
                           <td className="px-4 py-2 text-right tabular-nums">{line.received}</td>
                           <td className="px-4 py-2 text-right font-medium tabular-nums">{line.outstanding}</td>
@@ -243,9 +273,7 @@ export function IssueSheet({
                     <ul className="grid gap-1 px-4 py-2.5">
                       {receipt.lines.map((line) => (
                         <li key={`${line.colour}-${line.sizeLabel}`} className="flex justify-between gap-3">
-                          <span>
-                            {lineLabel(line.colour, line.sizeLabel)}
-                          </span>
+                          <span>{lineLabel(line.colour, line.sizeLabel)}</span>
                           <span className="text-right tabular-nums">
                             {line.good} Good
                             {line.rework ? <span className="text-warning"> · {line.rework} rework</span> : null}
@@ -278,7 +306,7 @@ export function IssueSheet({
 
               <DetailSection title="Record">
                 <DetailList>
-                  <DetailRow label="Team when issued">
+                  <DetailRow label={issue.karigarId ? "Karigar" : "Team when issued"}>
                     {issue.members
                       .map((member) =>
                         member.sharePercent === null ? member.name : `${member.name} (${member.sharePercent}%)`,
@@ -288,6 +316,11 @@ export function IssueSheet({
                       <span className="text-muted-foreground"> · split equally</span>
                     ) : null}
                   </DetailRow>
+                  {issue.rateChanges && issue.rateChanges.length > 0 ? (
+                    <DetailRow label="Rate history">
+                      <RateHistory changes={issue.rateChanges} />
+                    </DetailRow>
+                  ) : null}
                   <DetailRow label="Issued by">{issue.createdBy}</DetailRow>
                   <DetailRow label="Notes">{issue.notes}</DetailRow>
                   {issue.reversal ? (

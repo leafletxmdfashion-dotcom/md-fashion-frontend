@@ -8,9 +8,21 @@ import { api, unwrap, type ApiSuccess } from "@/lib/api-client";
 // Mirrors md_backend/src/modules/payments. Amounts are signed decimal text:
 // + the business owes the person, − the person owes the business.
 
-export type EntryKind = "EARNING" | "PAYMENT" | "ADVANCE" | "EXPENSE" | "CREDIT" | "RECOVERY";
+export type EntryKind = "EARNING" | "PAYMENT" | "ADVANCE" | "EXPENSE" | "CREDIT" | "RECOVERY" | "OTHER";
 
-export type ManualType = Exclude<EntryKind, "EARNING">;
+/** The five built-in kinds of manual entry. */
+export type ManualType = Exclude<EntryKind, "EARNING" | "OTHER">;
+
+/** A kind of entry the business added itself ("Bonus", "Fine"...). */
+export interface MoneyKind {
+  id: string;
+  name: string;
+  /** +1 adds to the balance (we owe them more), -1 takes from it. */
+  sign: 1 | -1;
+  /** Cash or bank changes hands, so "Paid by" is asked. */
+  movesMoney: boolean;
+  active: boolean;
+}
 
 export interface Totals {
   earned: string;
@@ -57,6 +69,8 @@ export interface LedgerEntry {
   type: string;
   kind: EntryKind;
   label: string;
+  /** Name of the business's own kind, for OTHER entries. */
+  kindName: string | null;
   amount: string;
   balance: string;
   description: string;
@@ -79,7 +93,9 @@ export interface LedgerPage {
 
 export interface EntryInput {
   karigarId: string;
-  type: ManualType;
+  /** A built-in kind, or kindId for one of the business's own kinds. */
+  type?: ManualType;
+  kindId?: string;
   amount: number;
   entryDate: string;
   method: "CASH" | "BANK" | "WALLET" | null;
@@ -129,6 +145,7 @@ export const KIND_LABEL: Record<EntryKind, string> = {
   EXPENSE: "Expense",
   CREDIT: "Credit",
   RECOVERY: "Received back",
+  OTHER: "Other kinds",
 };
 
 export const METHOD_LABEL = { CASH: "Cash", BANK: "Bank", WALLET: "eSewa / wallet" } as const;
@@ -169,6 +186,20 @@ export const useRecordEntry = () =>
   useFlowMutation(
     async (input: EntryInput) =>
       (await unwrap(api.post<ApiSuccess<{ entry: { id: string } }>>("/payments/entries", input, POSTING))).entry,
+  );
+
+export const useMoneyKinds = () =>
+  useQuery({
+    queryKey: ["payments", "kinds"],
+    queryFn: async ({ signal }) =>
+      (await unwrap(api.get<ApiSuccess<{ kinds: MoneyKind[] }>>("/payments/kinds", { signal }))).kinds,
+    staleTime: 5 * 60_000,
+  });
+
+export const useCreateMoneyKind = () =>
+  useFlowMutation(
+    async (input: { name: string; sign: 1 | -1; movesMoney: boolean }) =>
+      (await unwrap(api.post<ApiSuccess<{ kind: MoneyKind }>>("/payments/kinds", input))).kind,
   );
 
 export const useReverseEntry = () =>

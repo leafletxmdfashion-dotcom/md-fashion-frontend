@@ -24,6 +24,7 @@ export type Permission =
   | "karigar.view"
   | "karigar.manage"
   | "costing.view"
+  | "rates.manage"
   | "payments.view"
   | "payments.manage"
   | "users.view"

@@ -37,8 +37,8 @@ test("Jogadi team, issue cut pieces, receive Good/Rework/Reject, pay the team an
         payRate: 0,
       })
     ).data.karigar!;
-    await post("/api/v1/karigars", { name: "Asha Tailor", category: "TAILOR", payMode: "PER_PIECE", payRate: 0 });
-    await post("/api/v1/karigars", { name: "Bina Tailor", category: "TAILOR", payMode: "PER_PIECE", payRate: 0 });
+    await post("/api/v1/karigars", { name: "Asha Tailor", category: "KARIGAR", payMode: "PER_PIECE", payRate: 0 });
+    await post("/api/v1/karigars", { name: "Bina Tailor", category: "KARIGAR", payMode: "PER_PIECE", payRate: 0 });
     const created = await post("/api/v1/production-lots", {
       lotNumber: "ST-LOT",
       article: { name: "Stitch Tee" },
@@ -182,10 +182,10 @@ test("one lot divided between two Jogadi teams in a single issue", async ({ page
       })
     ).data.karigar!;
     const one = (
-      await post("/api/v1/karigars", { name: "Gita Tailor", category: "TAILOR", payMode: "PER_PIECE", payRate: 0 })
+      await post("/api/v1/karigars", { name: "Gita Tailor", category: "KARIGAR", payMode: "PER_PIECE", payRate: 0 })
     ).data.karigar!;
     const two = (
-      await post("/api/v1/karigars", { name: "Hira Tailor", category: "TAILOR", payMode: "PER_PIECE", payRate: 0 })
+      await post("/api/v1/karigars", { name: "Hira Tailor", category: "KARIGAR", payMode: "PER_PIECE", payRate: 0 })
     ).data.karigar!;
     await post("/api/v1/teams", { name: "Gita Jogadi", members: [{ karigarId: one.id }] });
     await post("/api/v1/teams", { name: "Hira Jogadi", members: [{ karigarId: two.id }] });

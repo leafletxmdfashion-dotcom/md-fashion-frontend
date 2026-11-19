@@ -48,11 +48,11 @@ import { applyServerError } from "@/lib/form-errors";
 
 import { useKarigars, useSaveKarigar } from "../hooks/use-production";
 import { CATEGORY_LABEL, karigarCode, moneyText, PAY_MODE_LABEL, PAY_UNIT } from "../lib/format";
-import type { Karigar, KarigarCategory, PayMode } from "../types/production.types";
+import { KARIGAR_CATEGORIES, type Karigar, type KarigarCategory, type PayMode } from "../types/production.types";
 import { ProductionPage } from "./production-pages";
 
 // SAFETY: the label map is a total Record over the union, so its keys are exactly the union members.
-const CATEGORIES = Object.keys(CATEGORY_LABEL) as KarigarCategory[];
+const CATEGORIES = KARIGAR_CATEGORIES;
 
 // SAFETY: the label map is a total Record over the union, so its keys are exactly the union members.
 const PAY_MODES = Object.keys(PAY_MODE_LABEL) as PayMode[];
@@ -65,7 +65,7 @@ const schema = z
       .trim()
       .max(20, "Keep the phone under 20 characters.")
       .regex(/^$|^\+?[\d\s()-]{7,}$/, "Enter a phone number, digits only."),
-    category: z.enum(["CUTTING_MASTER", "TAILOR", "HELPER", "PACKER", "STAFF", "OTHER"]),
+    category: z.enum(KARIGAR_CATEGORIES),
     payMode: z.enum(["PER_PIECE", "PER_PALA", "PER_KG", "FIXED_JOB", "SALARY"]),
     payRate: z.number({ invalid_type_error: "Enter the rate." }).min(0, "Rate cannot be negative."),
     active: z.boolean(),
@@ -99,15 +99,8 @@ const schema = z
 
 type Values = z.infer<typeof schema>;
 
-/** The role a new login usually gets for each kind of worker (used when this admin may grant it). */
-const DEFAULT_ROLE: Record<KarigarCategory, string> = {
-  CUTTING_MASTER: "KARIGAR",
-  TAILOR: "KARIGAR",
-  HELPER: "KARIGAR",
-  PACKER: "PACKING_STAFF",
-  STAFF: "STAFF",
-  OTHER: "KARIGAR",
-};
+/** The login role a person usually gets: their category is a job role ("Other" logs in as a Karigar). */
+const defaultRole = (category: KarigarCategory) => (category === "OTHER" ? "KARIGAR" : category);
 
 const LOGIN_CHOICES = [
   { value: "NONE", label: "No login" },
@@ -132,6 +125,8 @@ function KarigarDialog({ karigar, onOpenChange }: { karigar?: Karigar; onOpenCha
   const { data: user } = useCurrentUser();
   // Logins (new or linked) let the person sign in; only user managers may make or link them.
   const canLink = hasPermission(user, "users.manage");
+  // Without See prices & costs the rate is neither shown nor sent: the person keeps theirs.
+  const canSeeRate = hasPermission(user, "costing.view");
   const logins = useUsers(canLink);
   const roles = useRoleCatalog(canLink);
   const [handover, setHandover] = useState<{
@@ -145,7 +140,7 @@ function KarigarDialog({ karigar, onOpenChange }: { karigar?: Karigar; onOpenCha
     defaultValues: {
       name: karigar?.name ?? "",
       phone: karigar?.phone ?? "",
-      category: karigar?.category ?? "CUTTING_MASTER",
+      category: karigar?.category ?? "KARIGAR",
       payMode: karigar?.payMode ?? "PER_PIECE",
       payRate: karigar?.payRate ?? 0,
       active: karigar?.active ?? true,
@@ -171,7 +166,7 @@ function KarigarDialog({ karigar, onOpenChange }: { karigar?: Karigar; onOpenCha
 
     if (next === "NEW") {
       const { phone, category } = form.getValues();
-      const roleKey = DEFAULT_ROLE[category];
+      const roleKey = defaultRole(category);
       const assignable = roles.data?.roles.some((role) => role.key === roleKey && role.assignable);
       form.setValue("login", emptyLogin(phone, assignable ? roleKey : ""));
     }
@@ -179,11 +174,11 @@ function KarigarDialog({ karigar, onOpenChange }: { karigar?: Karigar; onOpenCha
 
   const onSubmit = form.handleSubmit(async (values) => {
     try {
-      const { userId, login, loginChoice: choice, ...rest } = values;
+      const { userId, login, loginChoice: choice, payRate, ...rest } = values;
       const saved = await save.mutateAsync({
         id: karigar?.id,
         ...rest,
-        payRate: values.payMode === "SALARY" ? 0 : values.payRate,
+        ...(canSeeRate ? { payRate: values.payMode === "SALARY" ? 0 : payRate } : {}),
         phone: values.phone || null,
         notes: values.notes || null,
         ...(canLink && choice === "NEW" ? { login: loginPayload(login) } : {}),
@@ -301,7 +296,11 @@ function KarigarDialog({ karigar, onOpenChange }: { karigar?: Karigar; onOpenCha
                     )}
                   />
                 </Field>
-                {unit ? (
+                {!canSeeRate ? (
+                  <p className="self-end rounded-lg border bg-muted/40 px-3 py-2 text-[13px] text-muted-foreground">
+                    The rate is set by someone who can see prices.
+                  </p>
+                ) : unit ? (
                   <Field id="karigar-rate" label="Rate" error={errors.payRate?.message}>
                     <InputGroup>
                       <InputGroupAddon>
@@ -527,10 +526,8 @@ function columns(showPay: boolean, showEarned: boolean): DataColumn<Karigar>[] {
   return all.flatMap((column) => (column ? [column] : []));
 }
 
-// Rates show with karigar.manage or costing.view; lifetime earnings with costing.view only.
+// Pay rates and lifetime earnings are prices: shown with See prices & costs (costing.view) only.
 const WITH_PAY = columns(true, true);
-
-const RATES_ONLY = columns(true, false);
 
 const WITHOUT_PAY = columns(false, false);
 
@@ -540,7 +537,7 @@ function PeopleTable() {
   const canManage = hasPermission(user, "karigar.manage");
   const canSeeCost = hasPermission(user, "costing.view");
   const canSeeLedger = hasPermission(user, "payments.view");
-  const cols = canSeeCost ? WITH_PAY : canManage ? RATES_ONLY : WITHOUT_PAY;
+  const cols = canSeeCost ? WITH_PAY : WITHOUT_PAY;
   const table = useDataTableState(WITH_PAY);
   const list = useKarigars({
     ...table.params,

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { Controller, type UseFormReturn } from "react-hook-form";
 
 import { Field, fieldProps } from "@/components/form/field";
@@ -8,6 +9,7 @@ import { SuggestInput } from "@/components/form/suggest-input";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FabricCombobox } from "@/features/fabric/components/fabric-combobox";
+import { InwardFormDialog } from "@/features/fabric/components/inward-form-dialog";
 import { todayISO } from "@/features/fabric/lib/format";
 import type { FabricOption } from "@/features/fabric/types/fabric.types";
 
@@ -108,6 +110,8 @@ export function StepDetails({
 }) {
   const { data: user } = useCurrentUser();
   const canManageItems = hasPermission(user, "production.manage");
+  const canReceiveFabric = hasPermission(user, "fabric.inward");
+  const [receiving, setReceiving] = useState<{ name: string; key: number } | null>(null);
   const lotNumber = form.watch("lotNumber");
   const articleName = form.watch("articleName");
   const fixed = locked || matchedLot !== undefined;
@@ -201,6 +205,8 @@ export function StepDetails({
                   fabrics={fabrics}
                   value={field.value}
                   onChange={field.onChange}
+                  // Fabric not bought before (e.g. arrived before its bill): receive it right here.
+                  onCreate={canReceiveFabric ? (name) => setReceiving({ name, key: Date.now() }) : undefined}
                   invalid={Boolean(errorAt("fabricId"))}
                   placeholder="Search fabric"
                 />
@@ -244,6 +250,16 @@ export function StepDetails({
           />
         </Field>
       </div>
+      {receiving ? (
+        <InwardFormDialog
+          key={receiving.key}
+          open
+          onOpenChange={(open) => (open ? undefined : setReceiving(null))}
+          defaultFabricName={receiving.name}
+          defaultBillPending
+          onSaved={(inward) => form.setValue("fabricId", inward.fabric.id, { shouldDirty: true, shouldValidate: true })}
+        />
+      ) : null}
     </div>
   );
 }

@@ -33,6 +33,12 @@ export interface Dashboard {
   } | null;
   costs: { kind: string; amount: string; previous: string }[] | null;
   payments: { payable: string; receivable: string; peopleToPay: number; paidInRange: string } | null;
+  /** Work waiting for a price; each part null without its view right. */
+  waiting: {
+    stitchingRates: { issues: number; pieces: number } | null;
+    packingRates: { entries: number; pieces: number } | null;
+    fabricBills: { purchases: number; oldest: string | null } | null;
+  } | null;
   recent:
     | {
         id: string;

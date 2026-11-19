@@ -81,6 +81,14 @@ export const stitchingApi = {
     ).issue;
   },
 
+  async setRate({ id, rate, reason }: { id: string; rate: number; reason: string | null }): Promise<IssueDetail> {
+    return (
+      await unwrap(
+        api.post<ApiSuccess<{ issue: IssueDetail }>>(`/stitching/issues/${id}/rate`, { rate, reason }, POSTING),
+      )
+    ).issue;
+  },
+
   async receive({ issueId, ...input }: ReceiptInput & { issueId: string }): Promise<IssueDetail> {
     return (
       await unwrap(

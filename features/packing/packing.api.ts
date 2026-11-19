@@ -2,6 +2,7 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import type { RateChange } from "@/features/stitching/types/stitching.types";
 import { api, unwrap, type ApiSuccess } from "@/lib/api-client";
 
 // Mirrors md_backend/src/modules/packing. Money fields are null without costing.view.
@@ -50,13 +51,16 @@ export interface PackingEntryRow {
   pieces: number;
   sizes: string;
   rate: string | null;
+  /** True while the rate per piece is still to be set: nothing is paid yet. */
+  ratePending: boolean;
   earning: string | null;
 }
 
 export interface PackingEntryPage {
   entries: PackingEntryRow[];
   total: number;
-  summary: { entries: number; pieces: number; earning: string | null };
+  /** ratePending: posted entries whose rate is still to be set (whatever the filters). */
+  summary: { entries: number; pieces: number; earning: string | null; ratePending: number };
 }
 
 export interface PackingEntry {
@@ -70,6 +74,9 @@ export interface PackingEntry {
   members: { karigarId: string; name: string; earning: string | null }[];
   pieces: number;
   rate: string | null;
+  ratePending: boolean;
+  /** Every rate set or change, oldest first; null without money. */
+  rateChanges: RateChange[] | null;
   earning: string | null;
   notes: string | null;
   lines: { sizeLabel: string; quantity: number }[];
@@ -120,8 +127,11 @@ export interface PackerRow {
 
 export interface PackInput {
   lotId: string;
-  teamId: string;
-  rate: number;
+  /** A packing team, or packerId for one person packing on their own. */
+  teamId?: string;
+  packerId?: string;
+  /** Null = rate pending: set it later from the entry. */
+  rate: number | null;
   packDate: string;
   notes: string | null;
   lines: { sizeLabel: string; quantity: number }[];
@@ -173,6 +183,14 @@ export const packingApi = {
   async pack(input: PackInput) {
     return (await unwrap(api.post<ApiSuccess<{ entry: PackingEntry }>>("/packing/entries", input, POSTING))).entry;
   },
+  async setRate({ id, rate, reason }: { id: string; rate: number; reason: string | null }) {
+    return (
+      await unwrap(
+        api.post<ApiSuccess<{ entry: PackingEntry }>>(`/packing/entries/${id}/rate`, { rate, reason }, POSTING),
+      )
+    ).entry;
+  },
+
   async reverse({ id, reason }: { id: string; reason: string }) {
     return (
       await unwrap(api.post<ApiSuccess<{ entry: PackingEntry }>>(`/packing/entries/${id}/reverse`, { reason }, POSTING))
@@ -247,3 +265,5 @@ export const useLastPackingRate = (lotId: string, teamId: string, enabled: boole
 export const usePack = () => useFlowMutation(packingApi.pack);
 
 export const useReversePacking = () => useFlowMutation(packingApi.reverse);
+
+export const useSetPackingRate = () => useFlowMutation(packingApi.setRate);

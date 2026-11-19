@@ -297,6 +297,12 @@ function AccessSheet({
                           }}
                         />
                         <span className="text-[13px] font-semibold">{group.module}</span>
+                        {/* Prices and costs: given to Owner and Admin by default, to others only on purpose. */}
+                        {group.module === "Prices & money" ? (
+                          <span className="rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning">
+                            Sensitive
+                          </span>
+                        ) : null}
                         <span
                           className={cn(
                             "ml-auto rounded-full px-2 py-0.5 text-xs tabular-nums",

@@ -1,6 +1,17 @@
 "use client";
 
-import { Boxes, Loader2, Package, PackageCheck, Timer, Undo2, Users, Wallet, Wand2 } from "lucide-react";
+import {
+  BadgeIndianRupee,
+  Boxes,
+  Loader2,
+  Package,
+  PackageCheck,
+  Timer,
+  Undo2,
+  Users,
+  Wallet,
+  Wand2,
+} from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -31,7 +42,10 @@ import { RequirePermission } from "@/features/auth/components/require-permission
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate, todayISO } from "@/features/fabric/lib/format";
+import { useKarigarOptions } from "@/features/production/hooks/use-production";
 import { moneyText } from "@/features/production/lib/format";
+import { AssigneePicker, type Assignee } from "@/features/stitching/components/assignee-picker";
+import { RateHistory, SetRateForm } from "@/features/stitching/components/set-rate-form";
 import { useTeams } from "@/features/stitching/hooks/use-stitching";
 import { pieces } from "@/features/stitching/lib/format";
 import { useUrlFilters } from "@/hooks/use-url-filters";
@@ -49,6 +63,7 @@ import {
   usePackingSummary,
   useLastPackingRate,
   useReversePacking,
+  useSetPackingRate,
   type PackingEntryRow,
   type PackerRow,
   type PackingLineRow,
@@ -69,9 +84,13 @@ function PackDialog({ defaultLotId, onOpenChange }: { defaultLotId: string; onOp
   const showMoney = hasPermission(user, "costing.view");
   const queue = usePackingQueue();
   const teams = useTeams({ activeOnly: true, kind: "PACKING" });
+  const karigars = useKarigarOptions();
   const pack = usePack();
   const [lotId, setLotId] = useState(defaultLotId);
-  const [teamId, setTeamId] = useState("");
+  /** "team:<id>" for a packing team, "karigar:<id>" for one person packing alone. */
+  const [packedBy, setPackedBy] = useState<Assignee>("");
+  const teamId = packedBy.startsWith("team:") ? packedBy.slice("team:".length) : "";
+  const packerId = packedBy.startsWith("karigar:") ? packedBy.slice("karigar:".length) : "";
   const [rate, setRate] = useState("");
   const [rateTouched, setRateTouched] = useState(false);
   const [date, setDate] = useState(todayISO());
@@ -83,13 +102,19 @@ function PackDialog({ defaultLotId, onOpenChange }: { defaultLotId: string; onOp
 
   const lot = queue.data?.lots.find((item) => item.lot.id === lotId);
   const team = teams.data?.find((item) => item.id === teamId);
+  // Packers first, then everyone else.
+  const people = [...(karigars.data ?? [])].sort(
+    (a, b) =>
+      Number(b.category === "PACKING_STAFF") - Number(a.category === "PACKING_STAFF") || a.name.localeCompare(b.name),
+  );
+  const packer = people.find((item) => item.id === packerId);
   const sizes = (lot?.sizes ?? []).filter((size) => size.waiting > 0);
   const total = sizes.reduce((sum, size) => sum + Math.max(0, count(quantities[size.size]) || 0), 0);
   const anyTyped = Object.values(quantities).some((value) => value.trim() !== "");
   // Until typed, the rate follows the one last used for this item (same team first).
   const shownRate = rateTouched ? rate : (lastRate.data ?? rate);
   const rateValue = shownRate.trim() === "" ? null : Number(shownRate);
-  const members = team?.members.length ?? 0;
+  const members = team?.members.length ?? (packer ? 1 : 0);
   const payPaisa = rateValue !== null && Number.isFinite(rateValue) ? Math.round(rateValue * 100) * total : null;
 
   const submit = async (event: React.FormEvent) => {
@@ -100,10 +125,12 @@ function PackDialog({ defaultLotId, onOpenChange }: { defaultLotId: string; onOp
 
     if (!lotId) next.lotId = "Choose a lot.";
 
-    if (!teamId) next.teamId = "Choose the packing team.";
+    if (!packedBy) next.teamId = "Choose the packing team or one person.";
 
-    if (rateValue === null) next.rate = "Enter the rate per piece.";
-    else if (!Number.isFinite(rateValue) || rateValue < 0) next.rate = "Enter a rate of 0 or more.";
+    // Blank rate = pending: the pieces go to the godown now, the pay is posted when the rate is set.
+    if (rateValue === null) {
+      // Optional.
+    } else if (!Number.isFinite(rateValue) || rateValue < 0) next.rate = "Enter a rate of 0 or more.";
     else if (Math.abs(Math.round(rateValue * 100) - rateValue * 100) > 1e-6) next.rate = "Use at most 2 decimals.";
 
     for (const size of sizes) {
@@ -124,8 +151,8 @@ function PackDialog({ defaultLotId, onOpenChange }: { defaultLotId: string; onOp
     try {
       const entry = await pack.mutateAsync({
         lotId,
-        teamId,
-        rate: rateValue!,
+        ...(teamId ? { teamId } : { packerId }),
+        rate: rateValue,
         packDate: date,
         notes: notes.trim() || null,
         lines: sent.map((size) => ({ sizeLabel: size.size, quantity: count(quantities[size.size]) })),
@@ -157,8 +184,8 @@ function PackDialog({ defaultLotId, onOpenChange }: { defaultLotId: string; onOp
         <DialogHeader>
           <DialogTitle>Pack pieces</DialogTitle>
           <DialogDescription>
-            Good pieces from stitching, packed by size by a packing team. They go into the godown and the team is paid
-            per piece, split equally.
+            Good pieces from stitching, packed by size by a packing team or one person. They go into the godown and are
+            paid per piece, split equally.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-5">
@@ -194,46 +221,28 @@ function PackDialog({ defaultLotId, onOpenChange }: { defaultLotId: string; onOp
                 </SelectContent>
               </Select>
             </Field>
-            <Field id="pack-team" label="Packing team" error={errors.teamId}>
-              <Select
-                items={(teams.data ?? []).map((item) => ({ value: item.id, label: item.name }))}
-                value={teamId || null}
-                onValueChange={(value) => setTeamId(value ?? "")}
-              >
-                <SelectTrigger id="pack-team" className="w-full" aria-invalid={errors.teamId ? true : undefined}>
-                  <SelectValue placeholder={teams.isLoading ? "Loading…" : "Choose a packing team"} />
-                </SelectTrigger>
-                <SelectContent>
-                  {(teams.data ?? []).map((item) => (
-                    <SelectItem
-                      key={item.id}
-                      value={item.id}
-                      description={
-                        <>
-                          {item.code} · {item.members.map((member) => member.name).join(", ")}
-                        </>
-                      }
-                    >
-                      {item.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {teams.data?.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  No packing teams yet.{" "}
-                  <Link href="/teams?kind=PACKING" className="text-link hover:underline">
-                    Make one in Teams
-                  </Link>
-                  .
-                </p>
-              ) : null}
+            <Field id="pack-team" label="Packed by" error={errors.teamId}>
+              <AssigneePicker
+                id="pack-team"
+                value={packedBy}
+                onChange={setPackedBy}
+                teams={teams.data ?? []}
+                people={people}
+                invalid={Boolean(errors.teamId)}
+                loading={teams.isLoading || karigars.isLoading}
+                teamsHref="/teams?kind=PACKING"
+                personLabel="Person"
+              />
             </Field>
             <Field
               id="pack-rate"
               label="Rate per piece"
               error={errors.rate}
-              description={!rateTouched && lastRate.data ? "Last rate used for this item" : undefined}
+              description={
+                !rateTouched && lastRate.data
+                  ? "Last rate used for this item"
+                  : "Optional. Leave blank if not fixed yet, and set it later from the entry."
+              }
             >
               <InputGroup>
                 <InputGroupAddon>
@@ -336,7 +345,7 @@ function PackDialog({ defaultLotId, onOpenChange }: { defaultLotId: string; onOp
           ) : null}
 
           {/* What this entry pays: the total, and roughly each member's equal share. */}
-          {team && total > 0 && payPaisa !== null ? (
+          {(team || packer) && total > 0 && payPaisa !== null ? (
             <div className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg border border-success/30 bg-success/10 px-4 py-3">
               <span className="text-[13px]">
                 {pieces(total)} × {moneyText(rateValue!)}
@@ -389,8 +398,12 @@ function EntryDialog({
   canReverse: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const { data: user } = useCurrentUser();
   const entry = usePackingEntry(id);
   const reverse = useReversePacking();
+  const setRate = useSetPackingRate();
+  const [rating, setRating] = useState(false);
+  const canRate = hasPermission(user, "rates.manage") && hasPermission(user, "costing.view");
   const [reason, setReason] = useState("");
   const [reversing, setReversing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -432,7 +445,15 @@ function EntryDialog({
               </div>
               <div>
                 <dt className="text-xs text-muted-foreground">Rate</dt>
-                <dd className="font-medium tabular-nums">{data.rate === null ? "—" : moneyText(data.rate)}</dd>
+                <dd className="font-medium tabular-nums">
+                  {data.ratePending ? (
+                    <StatusChip tone="warning">Pending</StatusChip>
+                  ) : data.rate === null ? (
+                    "—"
+                  ) : (
+                    moneyText(data.rate)
+                  )}
+                </dd>
               </div>
               <div>
                 <dt className="text-xs text-muted-foreground">Earned</dt>
@@ -460,6 +481,34 @@ function EntryDialog({
                     </li>
                   ))}
                 </ul>
+              </div>
+            ) : null}
+            {rating ? (
+              <SetRateForm
+                current={data.rate}
+                paidPieces={data.pieces}
+                onSave={async (input) => {
+                  await setRate.mutateAsync({ id, ...input });
+                  toast.success(`${packingNumber(data.number)}: rate saved at ${moneyText(input.rate)} a piece.`);
+                }}
+                onDone={() => setRating(false)}
+              />
+            ) : canRate && data.status === "POSTED" ? (
+              <Button
+                type="button"
+                size="sm"
+                variant={data.ratePending ? "default" : "outline"}
+                className="justify-self-start"
+                onClick={() => setRating(true)}
+              >
+                <BadgeIndianRupee aria-hidden />
+                {data.ratePending ? "Set rate" : "Change rate"}
+              </Button>
+            ) : null}
+            {data.rateChanges && data.rateChanges.length > 0 ? (
+              <div className="grid gap-1.5">
+                <p className="text-xs font-medium text-muted-foreground">Rate history</p>
+                <RateHistory changes={data.rateChanges} />
               </div>
             ) : null}
             {data.notes ? <p className="text-muted-foreground">{data.notes}</p> : null}
@@ -708,7 +757,15 @@ function entryColumns(showMoney: boolean): DataColumn<PackingEntryRow>[] {
                 <p className={cn("font-semibold tabular-nums", row.status === "POSTED" && "text-success")}>
                   {moneyText(row.earning)}
                 </p>
-                <p className="text-xs text-muted-foreground">{moneyText(row.rate)} / pc</p>
+                <p className="text-xs text-muted-foreground">
+                  {row.ratePending && row.status === "POSTED" ? (
+                    <span className="font-medium text-warning">Rate pending</span>
+                  ) : row.rate === null ? (
+                    ""
+                  ) : (
+                    `${moneyText(row.rate)} / pc`
+                  )}
+                </p>
               </>
             ),
           },
@@ -733,7 +790,8 @@ function entryColumns(showMoney: boolean): DataColumn<PackingEntryRow>[] {
 
 function EntriesTable({ showMoney, onOpen }: { showMoney: boolean; onOpen: (id: string) => void }) {
   const columns = entryColumns(showMoney);
-  const table = useDataTableState(columns, ["teamId"]);
+  const table = useDataTableState(columns, ["teamId", "ratePending"]);
+  const ratePendingOnly = table.filters.ratePending === "1";
   const teams = useTeams({ kind: "PACKING", enabled: Boolean(table.filters.teamId) });
   const team = teams.data?.find((item) => item.id === table.filters.teamId);
   const entries = usePackingEntries({
@@ -764,10 +822,28 @@ function EntriesTable({ showMoney, onOpen }: { showMoney: boolean; onOpen: (id: 
           description: "Every packing entry appears here.",
         }}
         exportPath="/packing/entries/export"
-        extraFilters={
-          table.filters.teamId
+        extraFilters={[
+          ...(table.filters.teamId
             ? [{ label: "Team", value: team?.name ?? "…", onClear: () => table.setFilters({ teamId: "" }) }]
-            : []
+            : []),
+          ...(ratePendingOnly
+            ? [{ label: "Rate", value: "Pending", onClear: () => table.setFilters({ ratePending: "" }) }]
+            : []),
+        ]}
+        toolbarEnd={
+          entries.data && (entries.data.summary.ratePending > 0 || ratePendingOnly) ? (
+            <Button
+              variant={ratePendingOnly ? "secondary" : "outline"}
+              aria-pressed={ratePendingOnly}
+              onClick={() => table.setFilters({ ratePending: ratePendingOnly ? "" : "1" })}
+            >
+              <BadgeIndianRupee aria-hidden />
+              Rate pending
+              <span className="rounded-full bg-warning-soft px-1.5 text-xs text-warning tabular-nums">
+                {entries.data.summary.ratePending}
+              </span>
+            </Button>
+          ) : null
         }
         onRowClick={(row) => onOpen(row.id)}
         rowActions={(row) => <DropdownMenuItem onClick={() => onOpen(row.id)}>Open</DropdownMenuItem>}

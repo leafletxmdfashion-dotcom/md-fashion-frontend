@@ -33,7 +33,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
 import { InwardFormDialog } from "@/features/fabric/components/inward-form-dialog";
-import { formatQty, todayISO } from "@/features/fabric/lib/format";
+import { formatDate, formatQty, todayISO } from "@/features/fabric/lib/format";
 import { moneyText } from "@/features/production/lib/format";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { cn } from "@/lib/utils";
@@ -607,6 +607,36 @@ function Attention({ data }: { data: Dashboard }) {
         label: "Good pieces waiting to pack",
         value: n(data.pipeline.toPack),
         href: "/packing",
+        tone: "warning",
+      },
+  );
+
+  const waiting = data.waiting;
+
+  add(
+    waiting?.stitchingRates != null &&
+      waiting.stitchingRates.issues > 0 && {
+        label: `${waiting.stitchingRates.issues} stitching ${waiting.stitchingRates.issues === 1 ? "issue needs" : "issues need"} a rate`,
+        value: `${n(waiting.stitchingRates.pieces)} pcs unpaid`,
+        href: "/stitching?ratePending=1",
+        tone: "warning",
+      },
+  );
+  add(
+    waiting?.packingRates != null &&
+      waiting.packingRates.entries > 0 && {
+        label: `${waiting.packingRates.entries} packing ${waiting.packingRates.entries === 1 ? "entry needs" : "entries need"} a rate`,
+        value: `${n(waiting.packingRates.pieces)} pcs unpaid`,
+        href: "/packing?tab=entries&ratePending=1",
+        tone: "warning",
+      },
+  );
+  add(
+    waiting?.fabricBills != null &&
+      waiting.fabricBills.purchases > 0 && {
+        label: `Fabric waiting for ${waiting.fabricBills.purchases === 1 ? "its bill" : `${waiting.fabricBills.purchases} bills`}`,
+        value: waiting.fabricBills.oldest ? `since ${formatDate(waiting.fabricBills.oldest)}` : "",
+        href: "/fabric/purchases?billStatus=PENDING",
         tone: "warning",
       },
   );

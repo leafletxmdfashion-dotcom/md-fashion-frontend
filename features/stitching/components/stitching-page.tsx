@@ -1,6 +1,6 @@
 "use client";
 
-import { Layers, Plus, RotateCcw, Shirt, UsersRound } from "lucide-react";
+import { BadgeIndianRupee, Layers, Plus, RotateCcw, Shirt, UsersRound } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -72,6 +72,9 @@ const COLUMNS: DataColumn<IssueListItem>[] = [
         <p className="text-xs text-muted-foreground">
           {issue.operation}
           {issue.rate !== null ? ` · ${moneyText(issue.rate)}/pc` : ""}
+          {issue.ratePending && issue.status === "POSTED" ? (
+            <span className="font-medium text-warning"> · rate pending</span>
+          ) : null}
         </p>
       </>
     ),
@@ -194,7 +197,7 @@ function LotBalancePanel({ lotId, onClear }: { lotId: string; onClear: () => voi
 
 export function StitchingPage() {
   const { data: user } = useCurrentUser();
-  const table = useDataTableState(COLUMNS, ["team", "lotId"]);
+  const table = useDataTableState(COLUMNS, ["team", "lotId", "ratePending"]);
   const { team, lotId, ...columnParams } = table.params;
   const params = { ...columnParams, teamId: team, lotId };
   const issues = useIssues({ ...params, page: table.page, pageSize: table.pageSize });
@@ -205,6 +208,7 @@ export function StitchingPage() {
   const canIssue = hasPermission(user, "stitching.issue");
 
   const data = issues.data;
+  const ratePendingOnly = table.filters.ratePending === "1";
 
   const teamItems = [
     { value: "", label: "All teams" },
@@ -317,7 +321,25 @@ export function StitchingPage() {
               ...(lotId
                 ? [{ label: "Lot", value: "Selected lot", onClear: () => table.setFilters({ lotId: "" }) }]
                 : []),
+              ...(ratePendingOnly
+                ? [{ label: "Rate", value: "Pending", onClear: () => table.setFilters({ ratePending: "" }) }]
+                : []),
             ]}
+            toolbarEnd={
+              data && (data.summary.ratePending > 0 || ratePendingOnly) ? (
+                <Button
+                  variant={ratePendingOnly ? "secondary" : "outline"}
+                  aria-pressed={ratePendingOnly}
+                  onClick={() => table.setFilters({ ratePending: ratePendingOnly ? "" : "1" })}
+                >
+                  <BadgeIndianRupee aria-hidden />
+                  Rate pending
+                  <span className="rounded-full bg-warning-soft px-1.5 text-xs text-warning tabular-nums">
+                    {data.summary.ratePending}
+                  </span>
+                </Button>
+              ) : null
+            }
             exportPath="/stitching/issues/export"
             exportParams={params}
             onRowClick={(issue) => setSelected(issue.id)}

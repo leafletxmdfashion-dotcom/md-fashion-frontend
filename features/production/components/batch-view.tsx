@@ -161,9 +161,11 @@ export function BatchView({ batch }: { batch: Batch }) {
                 label="Fabric cost"
                 value={moneyText(batch.costs.fabricCost)}
                 hint={
-                  batch.costs.earningAmount
-                    ? `Cutting labour ${moneyText(batch.costs.earningAmount)}`
-                    : "No per-job labour"
+                  batch.costs.provisional
+                    ? "Provisional: a fabric bill is pending; re-costed when it is added"
+                    : batch.costs.earningAmount
+                      ? `Cutting labour ${moneyText(batch.costs.earningAmount)}`
+                      : "No per-job labour"
                 }
               />
             ) : null}

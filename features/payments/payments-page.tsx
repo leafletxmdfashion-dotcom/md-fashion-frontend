@@ -37,11 +37,13 @@ import { useUrlFilters } from "@/hooks/use-url-filters";
 import { ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 
+import { KindPicker, kindSpec, type KindChoice } from "./kind-picker";
 import { AccountCards, BalanceText, balanceWord, LedgerTable } from "./ledger";
 import {
   ENTRY_TYPES,
   METHOD_LABEL,
   useLedger,
+  useMoneyKinds,
   usePeople,
   usePersonAccount,
   useRecordEntry,
@@ -67,7 +69,9 @@ function RecordDialog({
   const people = useKarigarOptions();
   const record = useRecordEntry();
   const [karigarId, setKarigarId] = useState(personId);
-  const [type, setType] = useState<ManualType>(initialType);
+  const { data: user } = useCurrentUser();
+  const kinds = useMoneyKinds();
+  const [choice, setChoice] = useState<KindChoice>(initialType);
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(todayISO());
   const [method, setMethod] = useState<"CASH" | "BANK" | "WALLET">("CASH");
@@ -77,8 +81,9 @@ function RecordDialog({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const account = usePersonAccount(karigarId || undefined);
-  const spec = ENTRY_TYPES[type];
-  const movesMoney = type === "PAYMENT" || type === "ADVANCE" || type === "RECOVERY";
+  // A just-added kind is put into the cached list before it is chosen, so this only falls back while loading.
+  const spec = kindSpec(choice, kinds.data ?? []) ?? { ...ENTRY_TYPES.PAYMENT, movesMoney: true };
+  const movesMoney = spec.movesMoney;
   const current = Number(account.data?.summary?.balance ?? 0);
   const typed = MONEY.test(amount.trim()) ? Number(amount) : null;
   const after = typed === null ? null : Math.round((current + spec.sign * typed) * 100) / 100;
@@ -115,7 +120,7 @@ function RecordDialog({
     try {
       await record.mutateAsync({
         karigarId,
-        type,
+        ...(choice.startsWith("kind:") ? { kindId: choice.slice("kind:".length) } : { type: choice as ManualType }),
         amount: typed,
         entryDate: date,
         method: movesMoney ? method : null,
@@ -181,38 +186,16 @@ function RecordDialog({
             ) : null}
           </Field>
 
-          <Field id="entry-type" label="What is it?" description={spec.hint}>
-            <Select
-              items={(Object.keys(ENTRY_TYPES) as ManualType[]).map((key) => ({
-                value: key,
-                label: ENTRY_TYPES[key].label,
-              }))}
-              value={type}
-              onValueChange={(value) => {
-                if (!value) return;
-                setType(value as ManualType);
+          <Field id="entry-type" label="What is it?" description={spec.hint} error={errors.type}>
+            <KindPicker
+              id="entry-type"
+              value={choice}
+              canAdd={hasPermission(user, "payments.manage")}
+              onChange={(next) => {
+                setChoice(next);
                 setCategory("");
               }}
-            >
-              <SelectTrigger id="entry-type" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {(Object.keys(ENTRY_TYPES) as ManualType[]).map((key) => (
-                  <SelectItem
-                    key={key}
-                    value={key}
-                    description={
-                      <span className={ENTRY_TYPES[key].sign > 0 ? "text-success" : "text-destructive"}>
-                        {ENTRY_TYPES[key].sign > 0 ? "+ adds to balance" : "− takes from balance"}
-                      </span>
-                    }
-                  >
-                    {ENTRY_TYPES[key].label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            />
           </Field>
 
           <div className="grid gap-4 sm:grid-cols-3">
@@ -271,7 +254,7 @@ function RecordDialog({
                 suggestions={spec.categories}
                 value={category}
                 onChange={setCategory}
-                placeholder={`e.g. ${spec.categories[0]}`}
+                placeholder={spec.categories[0] ? `e.g. ${spec.categories[0]}` : undefined}
                 maxLength={40}
               />
             </Field>
@@ -305,7 +288,7 @@ function RecordDialog({
             </Button>
             <Button type="submit" disabled={record.isPending}>
               {record.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-              Record {spec.label.toLowerCase()}
+              Record {choice.startsWith("kind:") ? spec.label : spec.label.toLowerCase()}
             </Button>
           </DialogFooter>
         </form>

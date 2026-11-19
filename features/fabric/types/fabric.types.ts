@@ -1,11 +1,6 @@
 export type FabricUnit = "KG" | "METER";
 export type MovementType =
-  | "PURCHASE_IN"
-  | "PURCHASE_REVERSAL"
-  | "ADJUSTMENT_IN"
-  | "ADJUSTMENT_OUT"
-  | "CUTTING_ISSUE"
-  | "CUTTING_RETURN";
+  "PURCHASE_IN" | "PURCHASE_REVERSAL" | "ADJUSTMENT_IN" | "ADJUSTMENT_OUT" | "CUTTING_ISSUE" | "CUTTING_RETURN";
 
 export interface Fabric {
   id: string;
@@ -68,9 +63,20 @@ export interface Inward {
   supplier: string | null;
   invoiceRef: string | null;
   notes: string | null;
+  /** PENDING: fabric received, bill (rate) still to come. */
+  billStatus: "PENDING" | "BILLED";
+  billed: { at: string; by: string | null } | null;
   createdBy: string | null;
   createdAt: string;
   reversal: { at: string; by: string | null; reason: string } | null;
+}
+
+/** The bill of fabric received before it (POST /fabrics/inwards/:id/bill). */
+export interface BillInput {
+  rate: number;
+  supplier: string | null;
+  invoiceRef: string | null;
+  notes: string | null;
 }
 
 /** A purchase names its fabric; an unknown name creates it (see POST /fabrics/inwards). */
@@ -81,7 +87,9 @@ export interface InwardInput {
   description: string | null;
   inwardDate: string;
   quantity: number;
-  rate: number;
+  /** True when the bill has not come yet: rate is null and is added later. */
+  billPending: boolean;
+  rate: number | null;
   supplier: string | null;
   invoiceRef: string | null;
   notes: string | null;
@@ -94,6 +102,8 @@ export interface InwardPage {
   inwards: Inward[];
   total: number;
   totalAmount: number | null;
+  /** Posted purchases still waiting for their bill. */
+  billsPending: number;
   totalQuantity: Partial<Record<FabricUnit, number>>;
 }
 

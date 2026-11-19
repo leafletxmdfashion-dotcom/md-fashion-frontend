@@ -11,6 +11,7 @@ import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
 import { SuggestInput } from "@/components/form/suggest-input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -37,7 +38,7 @@ import {
   UNIT_LABEL,
   UNIT_NAME,
 } from "../lib/format";
-import type { FabricUnit } from "../types/fabric.types";
+import type { FabricUnit, Inward } from "../types/fabric.types";
 
 /** An empty number input reads as NaN; treat it as "not entered". */
 const optionalNumber = z.preprocess(
@@ -45,28 +46,44 @@ const optionalNumber = z.preprocess(
   z.number().min(0, "Reorder level cannot be negative.").optional(),
 );
 
-const schema = z.object({
-  fabricName: z.string().trim().min(1, "Enter the fabric name.").max(100, "Keep the name under 100 characters."),
-  unit: z.enum(["KG", "METER"]),
-  lowStockThreshold: optionalNumber,
-  description: z.string().trim().max(500),
-  inwardDate: z
-    .string()
-    .min(1, "Enter the date.")
-    .refine((value) => value <= todayISO(), "Date cannot be in the future."),
-  // Same precision the API stores, so the amount shown is the amount posted.
-  quantity: z
-    .number({ invalid_type_error: "Enter a quantity." })
-    .positive("Quantity must be more than zero.")
-    .refine((value) => hasPlaces(value, 3), "Use at most 3 decimals for quantity."),
-  rate: z
-    .number({ invalid_type_error: "Enter the rate." })
-    .min(0, "Rate cannot be negative.")
-    .refine((value) => hasPlaces(value, 2), "Use at most 2 decimals for rate."),
-  supplier: z.string().trim().max(100),
-  invoiceRef: z.string().trim().max(50),
-  notes: z.string().trim().max(500),
-});
+const schema = z
+  .object({
+    fabricName: z.string().trim().min(1, "Enter the fabric name.").max(100, "Keep the name under 100 characters."),
+    unit: z.enum(["KG", "METER"]),
+    lowStockThreshold: optionalNumber,
+    description: z.string().trim().max(500),
+    inwardDate: z
+      .string()
+      .min(1, "Enter the date.")
+      .refine((value) => value <= todayISO(), "Date cannot be in the future."),
+    // Same precision the API stores, so the amount shown is the amount posted.
+    quantity: z
+      .number({ invalid_type_error: "Enter a quantity." })
+      .positive("Quantity must be more than zero.")
+      .refine((value) => hasPlaces(value, 3), "Use at most 3 decimals for quantity."),
+    /** The fabric came before its bill: no rate now, added later with Add bill. */
+    billPending: z.boolean(),
+    rate: z.preprocess(
+      (value) => (Number.isNaN(value) ? undefined : value),
+      z
+        .number()
+        .min(0, "Rate cannot be negative.")
+        .refine((value) => hasPlaces(value, 2), "Use at most 2 decimals for rate.")
+        .optional(),
+    ),
+    supplier: z.string().trim().max(100),
+    invoiceRef: z.string().trim().max(50),
+    notes: z.string().trim().max(500),
+  })
+  .superRefine((values, ctx) => {
+    if (!values.billPending && values.rate === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["rate"],
+        message: "Enter the rate, or turn on Bill not received yet.",
+      });
+    }
+  });
 
 type Values = z.input<typeof schema>;
 
@@ -80,10 +97,16 @@ export function InwardFormDialog({
   open,
   onOpenChange,
   defaultFabricName = "",
+  defaultBillPending = false,
+  onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   defaultFabricName?: string;
+  /** Start with "Bill not received yet" on (e.g. adding fabric from the cutting form). */
+  defaultBillPending?: boolean;
+  /** Called with the saved purchase, e.g. to pick its fabric in the cutting form. */
+  onSaved?: (inward: Inward) => void;
 }) {
   const fabrics = useFabricOptions();
   const suppliers = useSuppliers();
@@ -97,6 +120,7 @@ export function InwardFormDialog({
       unit: "KG",
       description: "",
       inwardDate: todayISO(),
+      billPending: defaultBillPending,
       supplier: "",
       invoiceRef: "",
       notes: "",
@@ -105,15 +129,16 @@ export function InwardFormDialog({
 
   const { errors, isSubmitting } = form.formState;
 
-  const [fabricName, unit, quantity, rate] = useWatch({
+  const [fabricName, unit, quantity, rate, billPending] = useWatch({
     control: form.control,
-    name: ["fabricName", "unit", "quantity", "rate"],
+    name: ["fabricName", "unit", "quantity", "rate", "billPending"],
   });
 
   const key = nameKey(fabricName);
   const existing = key ? fabrics.data?.find((fabric) => nameKey(fabric.name) === key) : undefined;
   const unitLabel = UNIT_LABEL[unit];
-  const amount = amountOf(Number.isFinite(quantity) ? quantity : 0, Number.isFinite(rate) ? rate : 0);
+  const rateNumber = typeof rate === "number" && Number.isFinite(rate) ? rate : 0;
+  const amount = amountOf(Number.isFinite(quantity) ? quantity : 0, rateNumber);
 
   // Typing an existing fabric's name fills in its unit, reorder level and description.
   const existingId = existing?.id;
@@ -151,17 +176,19 @@ export function InwardFormDialog({
         description: values.description || null,
         inwardDate: values.inwardDate,
         quantity: values.quantity,
-        rate: values.rate,
+        billPending: values.billPending,
+        rate: values.billPending ? null : (values.rate ?? null),
         supplier: values.supplier || null,
-        invoiceRef: values.invoiceRef || null,
+        invoiceRef: values.billPending ? null : values.invoiceRef || null,
         notes: values.notes || null,
       });
 
       toast.success(
         `${inwardNumber(inward.number)} added: ${formatQty(inward.quantity, inward.fabric.unit)} of ${inward.fabric.name}${
-          existing ? "." : ` (new fabric ${inward.fabric.code}).`
-        }`,
+          existing ? "" : ` (new fabric ${inward.fabric.code})`
+        }${values.billPending ? ". Add the bill when it comes." : "."}`,
       );
+      onSaved?.(inward);
       onOpenChange(false);
     } catch (error) {
       applyServerError(error, form);
@@ -256,34 +283,61 @@ export function InwardFormDialog({
                 </InputGroupAddon>
               </InputGroup>
             </Field>
-            <Field id="inward-rate" label="Rate" error={errors.rate?.message}>
-              <InputGroup>
-                <InputGroupAddon>
-                  <InputGroupText>Rs</InputGroupText>
-                </InputGroupAddon>
-                <InputGroupInput
-                  {...fieldProps("inward-rate", errors.rate?.message)}
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  step="any"
-                  placeholder="e.g. 420"
-                  {...form.register("rate", { valueAsNumber: true })}
+            {billPending ? null : (
+              <>
+                <Field id="inward-rate" label="Rate" error={errors.rate?.message}>
+                  <InputGroup>
+                    <InputGroupAddon>
+                      <InputGroupText>Rs</InputGroupText>
+                    </InputGroupAddon>
+                    <InputGroupInput
+                      {...fieldProps("inward-rate", errors.rate?.message)}
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      step="any"
+                      placeholder="e.g. 420"
+                      {...form.register("rate", { valueAsNumber: true })}
+                    />
+                    <InputGroupAddon align="inline-end">
+                      <InputGroupText>/{unitLabel}</InputGroupText>
+                    </InputGroupAddon>
+                  </InputGroup>
+                </Field>
+                <div className="grid content-start gap-1.5">
+                  <span className="text-[13px] font-medium text-foreground/90">Amount</span>
+                  <output
+                    htmlFor="inward-quantity inward-rate"
+                    className="flex h-9 items-center justify-end rounded-md bg-muted px-3 text-sm font-semibold tabular-nums"
+                  >
+                    {formatMoney(amount)}
+                  </output>
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="flex items-start gap-3 rounded-lg border bg-muted/30 px-3 py-2.5">
+            <Controller
+              control={form.control}
+              name="billPending"
+              render={({ field }) => (
+                <Switch
+                  id="inward-bill-pending"
+                  checked={field.value}
+                  onCheckedChange={(checked) => field.onChange(checked)}
+                  className="mt-0.5"
                 />
-                <InputGroupAddon align="inline-end">
-                  <InputGroupText>/{unitLabel}</InputGroupText>
-                </InputGroupAddon>
-              </InputGroup>
-            </Field>
-            <div className="grid content-start gap-1.5">
-              <span className="text-[13px] font-medium text-foreground/90">Amount</span>
-              <output
-                htmlFor="inward-quantity inward-rate"
-                className="flex h-9 items-center justify-end rounded-md bg-muted px-3 text-sm font-semibold tabular-nums"
-              >
-                {formatMoney(amount)}
-              </output>
-            </div>
+              )}
+            />
+            <label htmlFor="inward-bill-pending" className="grid gap-0.5 text-[13px]">
+              <span className="font-medium">Bill not received yet</span>
+              <span className="text-muted-foreground">
+                {billPending
+                  ? "Stock goes up now and cutting can start. Add the rate from Purchases when the bill comes; cutting done meanwhile is re-costed then."
+                  : "Turn on when the fabric came before its bill: no rate needed now."}
+              </span>
+            </label>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-3">

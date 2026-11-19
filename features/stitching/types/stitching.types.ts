@@ -79,7 +79,11 @@ export interface IssueListItem {
   operation: string;
   /** Null without permission to see money. */
   rate: string | null;
-  team: { id: string; name: string };
+  /** True while the rate per piece is still to be set: nothing is paid yet. */
+  ratePending: boolean;
+  /** Team id is null when the work went to one karigar (karigarId); name is the team's or the karigar's. */
+  team: { id: string | null; name: string };
+  karigarId: string | null;
   lot: { id: string; lotNumber: string; articleName: string };
   issued: number;
   received: number;
@@ -89,7 +93,8 @@ export interface IssueListItem {
 export interface IssuePage {
   issues: IssueListItem[];
   total: number;
-  summary: { wip: number; open: number };
+  /** ratePending: posted issues whose rate is still to be set (whatever the filters). */
+  summary: { wip: number; open: number; ratePending: number };
 }
 
 export interface Reversal {
@@ -138,10 +143,14 @@ export interface IssueDetail {
   date: string;
   operation: string;
   rate: string | null;
+  ratePending: boolean;
+  /** Every rate set or change, oldest first; null without permission to see money. */
+  rateChanges: RateChange[] | null;
   splitMethod: "EQUAL" | "PERCENT";
   notes: string | null;
   lot: { id: string; lotNumber: string; articleName: string; status: string };
-  team: { id: string; name: string };
+  team: { id: string | null; name: string };
+  karigarId: string | null;
   members: { karigarId: string; name: string; sharePercent: number | null }[];
   lines: IssueLine[];
   receipts: Receipt[];
@@ -154,10 +163,28 @@ export interface IssueDetail {
 export interface IssueInput {
   lotId: string;
   operation: string;
-  rate: number;
+  /** Null = rate pending: set it later from the issue. */
+  rate: number | null;
   issueDate: string;
   notes: string | null;
-  teams: { teamId: string; lines: { colour?: string; sizeLabel: string; quantity: number }[] }[];
+  /** Each part goes to a Jogadi team (teamId) or one karigar (karigarId). */
+  teams: {
+    teamId?: string;
+    karigarId?: string;
+    lines: { colour?: string; sizeLabel: string; quantity: number }[];
+  }[];
+}
+
+/** A rate set (oldRate null: pay released) or changed after work was paid (difference posted). */
+export interface RateChange {
+  id: string;
+  oldRate: string | null;
+  newRate: string;
+  pieces: number;
+  amount: string;
+  reason: string | null;
+  by: string;
+  at: string;
 }
 
 export interface ReceiptInput {
