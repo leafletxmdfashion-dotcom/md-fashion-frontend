@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type * as React from "react";
 
+import { AlertsBell } from "@/components/alerts-bell";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { navigation } from "@/config/navigation";
 
@@ -24,7 +25,7 @@ function useTrail(title: string): { group?: string; href?: string } {
 function Topbar({ title }: { title: string }) {
   const trail = useTrail(title);
   return (
-    <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-topbar/85 px-4 backdrop-blur-md sm:px-6 md:h-16 xl:px-7">
+    <header className="sticky top-0 z-20 flex h-14 print:hidden shrink-0 items-center gap-2 border-b bg-topbar/85 px-4 backdrop-blur-md sm:px-6 md:h-16 xl:px-7">
       <SidebarTrigger className="-ml-1.5 text-muted-foreground" title="Toggle sidebar (Ctrl+B)" />
       <span aria-hidden className="mx-1 h-5 w-px bg-border" />
       <nav aria-label="Breadcrumb" className="min-w-0">
@@ -50,6 +51,9 @@ function Topbar({ title }: { title: string }) {
           </li>
         </ol>
       </nav>
+      <div className="ml-auto">
+        <AlertsBell />
+      </div>
     </header>
   );
 }
@@ -74,9 +78,12 @@ export function Page({
       <Topbar title={title} />
       <div className="grid w-full flex-1 content-start gap-6 p-4 sm:p-6 xl:p-7">
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-          <div className="min-w-0">
+          {/* The description wraps first, so actions keep their place at the top right. */}
+          <div className="min-w-0 flex-1 basis-md">
             <h1 className="text-xl font-bold text-foreground sm:text-2xl">{title}</h1>
-            {description ? <p className="mt-1 text-[13px] text-muted-foreground sm:text-sm">{description}</p> : null}
+            {description ? (
+              <p className="mt-1 max-w-3xl text-[13px] text-pretty text-muted-foreground sm:text-sm">{description}</p>
+            ) : null}
           </div>
           {actions ? <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div> : null}
         </div>

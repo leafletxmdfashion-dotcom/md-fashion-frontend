@@ -219,7 +219,7 @@ test("one lot divided between two Jogadi teams in a single issue", async ({ page
   await form.getByLabel("Jogadi team").click();
   await page.getByRole("option", { name: /Gita Jogadi/ }).click();
   await form.getByRole("button", { name: "Divide with another team" }).click();
-  await form.getByLabel("Team 2", { exact: true }).click();
+  await form.getByLabel("Team or karigar 2", { exact: true }).click();
   await page.getByRole("option", { name: /Hira Jogadi/ }).click();
 
   // Divide all equally, then move 2 Blue M from Gita to Hira by hand.
@@ -228,7 +228,7 @@ test("one lot divided between two Jogadi teams in a single issue", async ({ page
   await form.getByLabel("Gita Jogadi, Size M").fill("8");
   await form.getByLabel("Hira Jogadi, Size M").fill("13");
   await expect(form.getByText("1 more than waiting.")).toHaveCount(0);
-  await form.getByRole("button", { name: "Issue to teams" }).click();
+  await form.getByRole("button", { name: "Issue divided" }).click();
   await expect(form.getByText("1 more than waiting.")).toBeVisible();
   await form.getByLabel("Hira Jogadi, Size M").fill("12");
   await expect(form.getByRole("row", { name: /Each team gets/ })).toContainText(/18\s*22/);
@@ -237,9 +237,9 @@ test("one lot divided between two Jogadi teams in a single issue", async ({ page
   await form.getByRole("button", { name: "Clear all" }).click();
   await expect(form.getByLabel("Gita Jogadi, Size S")).toHaveValue("");
   await form.getByRole("button", { name: "Divide all equally" }).click();
-  await form.getByRole("button", { name: "Issue to teams" }).click();
+  await form.getByRole("button", { name: "Issue divided" }).click();
   await expect(
-    page.getByText(/40 pcs divided between 2 teams: SI-\d{4} Gita Jogadi, SI-\d{4} Hira Jogadi/),
+    page.getByText(/40 pcs divided 2 ways: SI-\d{4} Gita Jogadi, SI-\d{4} Hira Jogadi/),
   ).toBeVisible();
 
   const rows = page.getByRole("row").filter({ hasText: "DIV-LOT" });

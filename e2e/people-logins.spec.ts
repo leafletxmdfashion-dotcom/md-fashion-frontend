@@ -19,7 +19,7 @@ test("an admin adds a karigar with a phone login; they change the password and s
   const dialog = page.getByRole("dialog", { name: "New staff or karigar" });
   await dialog.getByLabel("Name").fill("Mina Phone");
   await dialog.getByLabel("Category").click();
-  await page.getByRole("option", { name: "Tailor" }).click();
+  await page.getByRole("option", { name: "Karigar", exact: true }).click();
 
   await dialog.getByRole("radio", { name: "Create login" }).click();
   await dialog.getByRole("textbox", { name: "Phone" }).last().fill("98111 22333");

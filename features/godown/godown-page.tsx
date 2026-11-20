@@ -42,6 +42,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { ApprovalNote, useNeedsApproval } from "@/features/approvals/approval-note";
+import { handledAsApproval } from "@/features/approvals/approval-requested";
 import { RequirePermission } from "@/features/auth/components/require-permission";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
@@ -372,6 +374,7 @@ export function AdjustDialog({
 }) {
   const stock = useStockItems();
   const adjust = useAdjustStock();
+  const needsApproval = useNeedsApproval("adjustment");
   const [itemId, setItemId] = useState(articleId);
   const [size, setSize] = useState("");
   const [counted, setCounted] = useState("");
@@ -410,6 +413,8 @@ export function AdjustDialog({
       toast.success(`${item?.article.name} ${size.trim()}: ${current} → ${value}.`);
       onOpenChange(false);
     } catch (caught) {
+      if (handledAsApproval(caught, () => onOpenChange(false))) return;
+
       setError(caught instanceof ApiError ? caught.message : "Could not save the count.");
     }
   };
@@ -493,13 +498,14 @@ export function AdjustDialog({
               onChange={(e) => setReason(e.target.value)}
             />
           </Field>
+          <ApprovalNote kind="adjustment" />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
             <Button type="submit" disabled={adjust.isPending}>
               {adjust.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-              Save count
+              {needsApproval ? "Request correction" : "Save count"}
             </Button>
           </DialogFooter>
         </form>
@@ -519,6 +525,7 @@ function DispatchDetail({
 }) {
   const dispatch = useDispatch(id);
   const reverse = useReverseDispatch();
+  const needsApproval = useNeedsApproval("reversal");
   const [reversing, setReversing] = useState(false);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -532,6 +539,8 @@ function DispatchDetail({
       toast.success(`${data ? dispatchNumber(data.number) : "Dispatch"} reversed; pieces are back in stock.`);
       onOpenChange(false);
     } catch (caught) {
+      if (handledAsApproval(caught, () => onOpenChange(false))) return;
+
       setError(caught instanceof ApiError ? caught.message : "Could not reverse.");
     }
   };
@@ -578,6 +587,7 @@ function DispatchDetail({
                 <Field id="dispatch-reverse" label="Why reverse?" description="The pieces come back into stock.">
                   <Input id="dispatch-reverse" value={reason} onChange={(e) => setReason(e.target.value)} />
                 </Field>
+                <ApprovalNote kind="reversal" />
               </>
             ) : null}
           </div>
@@ -587,7 +597,7 @@ function DispatchDetail({
             reversing ? (
               <Button type="button" variant="destructive" disabled={reverse.isPending} onClick={() => void submit()}>
                 {reverse.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-                Reverse dispatch
+                {needsApproval ? "Request reversal" : "Reverse dispatch"}
               </Button>
             ) : (
               <Button type="button" variant="outline" onClick={() => setReversing(true)}>

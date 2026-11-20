@@ -21,8 +21,7 @@ import {
 
 import type { NavGroup } from "@/types/navigation";
 
-// ponytail: modules not built yet have no API permissions, so their placeholder items
-// are visible to every signed-in user. Add a `permission` once the catalog has one.
+// Approvals has no permission: approvers decide there, everyone else follows their own requests.
 export const navigation: NavGroup[] = [
   {
     title: "Overview",
@@ -125,19 +124,18 @@ export const navigation: NavGroup[] = [
         title: "Costing",
         href: "/costing",
         icon: Calculator,
-        description: "Source-driven Lot costs and cost per Good piece.",
+        permission: "costing.view",
       },
       {
         title: "Reports",
         href: "/reports",
         icon: ChartNoAxesCombined,
-        description: "Filterable reports for every stage, with Excel, CSV and PDF export.",
+        permission: "reports.view",
       },
       {
         title: "Approvals",
         href: "/approvals",
         icon: ClipboardCheck,
-        description: "Review requested corrections with old and proposed values.",
       },
       {
         title: "Roles & Permissions",
@@ -155,8 +153,7 @@ export const navigation: NavGroup[] = [
         title: "Settings",
         href: "/settings",
         icon: Settings,
-        permission: "roles.manage",
-        description: "Numbering, thresholds and system defaults.",
+        permission: "settings.manage",
       },
     ],
   },

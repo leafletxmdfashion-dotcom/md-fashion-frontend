@@ -95,7 +95,8 @@ test("new cutting: typed lot, item and Thaan on one page, finalized into stock, 
 
   await expect(page).toHaveURL(/\/cutting\/[0-9a-f-]{36}$/);
   await expect(page.getByText(/finalized: 56 pieces cut/)).toBeVisible();
-  await expect(page.getByText("Finalized", { exact: true })).toBeVisible();
+  // Visible only: Next keeps the previous page (the cutting list) mounted but hidden.
+  await expect(page.getByText("Finalized", { exact: true }).filter({ visible: true })).toBeVisible();
   await expect(page.getByText("LOT-45").first()).toBeVisible();
 
   const reconciliation = page
@@ -123,11 +124,12 @@ test("new cutting: typed lot, item and Thaan on one page, finalized into stock, 
 
   // An authorized correction reverses the cutting without deleting it.
   await page.goto("/cutting");
-  await page.getByRole("link", { name: "CUT-0001" }).click();
+  // By lot, not number: other specs may have posted cuttings first.
+  await page.getByRole("row", { name: /LOT-45/ }).getByRole("link", { name: /CUT-\d{4}/ }).click();
   await page.getByRole("button", { name: "Reverse cutting" }).click();
   await page.getByLabel("Reason").fill("Wrong Pala weight was used");
   await page.getByRole("button", { name: "Reverse cutting" }).click();
-  await expect(page.getByText("Reversed", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Reversed", { exact: true }).filter({ visible: true }).first()).toBeVisible();
 
   await expect(await fabricStock(page, "Polo Pique")).toContainText("100 kg");
 });

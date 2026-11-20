@@ -15,7 +15,7 @@ test("add purchase by fabric name, adjustment, ledger and reversal work end to e
   await expect(purchase.getByText("New fabric · its code is assigned when you save")).toBeVisible();
   await expect(purchase.getByLabel("Fabric description")).toHaveCount(0);
   await purchase.getByLabel("Quantity").fill("120");
-  await purchase.getByLabel("Rate").fill("450");
+  await purchase.getByLabel("Rate", { exact: true }).fill("450");
   await purchase.getByLabel("Reorder level").fill("50");
   await purchase.getByLabel("Supplier").fill("Sunrise Knits");
   await purchase.getByLabel("Invoice / bill no.").fill("INV-2401");
@@ -32,7 +32,7 @@ test("add purchase by fabric name, adjustment, ledger and reversal work end to e
   await expect(purchase.getByLabel("Reorder level")).toHaveValue("50");
   await expect(purchase.getByRole("radio", { name: "Meter" })).toBeDisabled();
   await purchase.getByLabel("Quantity").fill("40");
-  await purchase.getByLabel("Rate").fill("450");
+  await purchase.getByLabel("Rate", { exact: true }).fill("450");
   await purchase.getByRole("button", { name: "Add purchase" }).click();
   await expect(purchase).toBeHidden();
   const rows = page.getByRole("row").filter({ hasText: "Cotton Jersey" });
@@ -108,7 +108,7 @@ test("a misspelt fabric is renamed from the ledger, and later purchases of the r
   const purchase = page.getByRole("dialog", { name: "Add purchase" });
   await purchase.getByLabel("Fabric name").fill("Lycra Jersy");
   await purchase.getByLabel("Quantity").fill("20");
-  await purchase.getByLabel("Rate").fill("300");
+  await purchase.getByLabel("Rate", { exact: true }).fill("300");
   await purchase.getByRole("button", { name: "Add purchase" }).click();
   await expect(purchase).toBeHidden();
 

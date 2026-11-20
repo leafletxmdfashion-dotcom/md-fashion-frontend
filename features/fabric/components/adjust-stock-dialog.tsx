@@ -20,6 +20,8 @@ import {
 } from "@/components/ui/dialog";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { Textarea } from "@/components/ui/textarea";
+import { ApprovalNote, useNeedsApproval } from "@/features/approvals/approval-note";
+import { handledAsApproval } from "@/features/approvals/approval-requested";
 import { applyServerError } from "@/lib/form-errors";
 import { cn } from "@/lib/utils";
 
@@ -56,6 +58,7 @@ export function AdjustStockDialog({
 }) {
   const fabrics = useFabricOptions();
   const adjust = useAdjustStock();
+  const needsApproval = useNeedsApproval("adjustment");
 
   const form = useForm<Values>({
     resolver: zodResolver(schema),
@@ -81,6 +84,8 @@ export function AdjustStockDialog({
       );
       onOpenChange(false);
     } catch (error) {
+      if (handledAsApproval(error, () => onOpenChange(false))) return;
+
       applyServerError(error, form);
     }
   });
@@ -178,13 +183,14 @@ export function AdjustStockDialog({
             />
           </Field>
 
+          <ApprovalNote kind="adjustment" />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting ? <Loader2 className="animate-spin" aria-hidden /> : null}
-              Post adjustment
+              {needsApproval ? "Request adjustment" : "Post adjustment"}
             </Button>
           </DialogFooter>
         </form>

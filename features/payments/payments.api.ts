@@ -196,6 +196,22 @@ export const useMoneyKinds = () =>
     staleTime: 5 * 60_000,
   });
 
+/** Every kind, hidden ones too (Settings). */
+export const useAllMoneyKinds = (enabled: boolean) =>
+  useQuery({
+    queryKey: ["payments", "kinds", "all"],
+    queryFn: async ({ signal }) =>
+      (await unwrap(api.get<ApiSuccess<{ kinds: MoneyKind[] }>>("/payments/kinds", { params: { all: "1" }, signal })))
+        .kinds,
+    enabled,
+  });
+
+export const useUpdateMoneyKind = () =>
+  useFlowMutation(
+    async ({ id, ...input }: { id: string; name?: string; active?: boolean }) =>
+      (await unwrap(api.patch<ApiSuccess<{ kind: MoneyKind }>>(`/payments/kinds/${id}`, input))).kind,
+  );
+
 export const useCreateMoneyKind = () =>
   useFlowMutation(
     async (input: { name: string; sign: 1 | -1; movesMoney: boolean }) =>

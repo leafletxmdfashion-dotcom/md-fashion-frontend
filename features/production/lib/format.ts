@@ -143,4 +143,9 @@ export const COST_KIND_LABEL: Record<LotCostEntry["kind"], string> = {
   FABRIC_CONSUMED: "Fabric consumed",
   FABRIC_WASTAGE: "Fabric wastage",
   CUTTING_LABOUR: "Cutting labour",
+  STITCHING_LABOUR: "Stitching labour",
+  PACKING_LABOUR: "Packing labour",
+  ACCESSORIES: "Accessories",
+  PROCESSING: "Printing / washing",
+  OTHER_DIRECT: "Other direct cost",
 };

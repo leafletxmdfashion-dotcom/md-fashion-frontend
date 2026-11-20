@@ -10,6 +10,8 @@ import { FormAlert } from "@/components/form/form-alert";
 import { StatusChip } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { ApprovalNote, useNeedsApproval } from "@/features/approvals/approval-note";
+import { handledAsApproval } from "@/features/approvals/approval-requested";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate } from "@/features/fabric/lib/format";
@@ -36,6 +38,7 @@ function Card({ title, children, action }: { title: string; children: React.Reac
 
 function ReverseForm({ batch, onDone }: { batch: Batch; onDone: () => void }) {
   const reverse = useReverseBatch();
+  const needsApproval = useNeedsApproval("reversal");
   const [reason, setReason] = useState("");
   const error = reverse.error instanceof ApiError ? reverse.error : null;
 
@@ -49,6 +52,7 @@ function ReverseForm({ batch, onDone }: { batch: Batch; onDone: () => void }) {
             toast.success(`${cutNumber(batch.number)} reversed. Fabric is back in the store.`);
             onDone();
           },
+          onError: (caught) => handledAsApproval(caught, onDone),
           onSettled: release,
         },
       ),
@@ -61,6 +65,7 @@ function ReverseForm({ batch, onDone }: { batch: Batch; onDone: () => void }) {
         with everything still in cutting, fabric cost and the cutting master&apos;s earning are reversed, and its cut
         pieces are withdrawn. It is blocked if any piece has gone on to stitching.
       </p>
+      <ApprovalNote kind="reversal" />
       {error && error.code !== "VALIDATION_ERROR" ? <FormAlert>{error.message}</FormAlert> : null}
       <Field
         id="reverse-reason"
@@ -87,7 +92,7 @@ function ReverseForm({ batch, onDone }: { batch: Batch; onDone: () => void }) {
           onClick={submit}
         >
           {reverse.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-          Reverse cutting
+          {needsApproval ? "Request reversal" : "Reverse cutting"}
         </Button>
       </div>
     </div>

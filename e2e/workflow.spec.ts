@@ -165,7 +165,7 @@ test("admin runs a lot from cutting to dispatch and pays the people", async ({ p
 
   const pack = page.getByRole("dialog", { name: "Pack pieces" });
 
-  await pack.getByLabel("Packing team").click();
+  await pack.getByLabel("Packed by").click();
   await page.getByRole("option", { name: /Puja Packing/ }).click();
   await pack.getByLabel("Rate per piece").fill("2");
   await pack.getByRole("button", { name: "Pack all waiting" }).click();
@@ -246,7 +246,7 @@ test("admin runs a lot from cutting to dispatch and pays the people", async ({ p
   await page.getByLabel("Reason").fill("Given by mistake");
   await page.getByRole("button", { name: "Reverse", exact: true }).click();
   await expect(page.getByText("Balance · to pay")).toBeVisible();
-  await expect(page.getByText("Reversed", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Reversed", { exact: true }).filter({ visible: true }).first()).toBeVisible();
 });
 
 test("a karigar signs in and sees only their own ledger", async ({ page }) => {

@@ -26,6 +26,8 @@ import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ApprovalNote, useNeedsApproval } from "@/features/approvals/approval-note";
+import { handledAsApproval } from "@/features/approvals/approval-requested";
 import { RequirePermission } from "@/features/auth/components/require-permission";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
@@ -299,6 +301,7 @@ function RecordDialog({
 
 function ReverseDialog({ entry, onOpenChange }: { entry: LedgerEntry; onOpenChange: (open: boolean) => void }) {
   const reverse = useReverseEntry();
+  const needsApproval = useNeedsApproval("reversal");
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -312,6 +315,8 @@ function ReverseDialog({ entry, onOpenChange }: { entry: LedgerEntry; onOpenChan
       toast.success(`${entry.label} of ${moneyText(Math.abs(Number(entry.amount)))} reversed.`);
       onOpenChange(false);
     } catch (caught) {
+      if (handledAsApproval(caught, () => onOpenChange(false))) return;
+
       setError(caught instanceof ApiError ? caught.message : "Could not reverse.");
     }
   };
@@ -331,13 +336,14 @@ function ReverseDialog({ entry, onOpenChange }: { entry: LedgerEntry; onOpenChan
           <Field id="reverse-reason" label="Reason">
             <Input id="reverse-reason" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
           </Field>
+          <ApprovalNote kind="reversal" />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Keep it
             </Button>
             <Button type="submit" variant="destructive" disabled={reverse.isPending}>
               {reverse.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-              Reverse
+              {needsApproval ? "Request reversal" : "Reverse"}
             </Button>
           </DialogFooter>
         </form>

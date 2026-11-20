@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FabricCombobox } from "@/features/fabric/components/fabric-combobox";
 import { InwardFormDialog } from "@/features/fabric/components/inward-form-dialog";
+import { useNextLotNumber } from "@/features/settings/settings.api";
 import { todayISO } from "@/features/fabric/lib/format";
 import type { FabricOption } from "@/features/fabric/types/fabric.types";
 
@@ -113,6 +114,8 @@ export function StepDetails({
   const canReceiveFabric = hasPermission(user, "fabric.inward");
   const [receiving, setReceiving] = useState<{ name: string; key: number } | null>(null);
   const lotNumber = form.watch("lotNumber");
+  // The next number from the Settings pattern, offered while the field is empty.
+  const suggestedLot = useNextLotNumber(undefined, !locked);
   const articleName = form.watch("articleName");
   const fixed = locked || matchedLot !== undefined;
 
@@ -137,7 +140,25 @@ export function StepDetails({
   return (
     <div className="rounded-lg border bg-card p-4 sm:p-5">
       <div className="grid gap-4 md:grid-cols-3">
-        <Field id="lot-number" label="Lot number" error={errorAt("lotNumber")} description={lotHint}>
+        <Field
+          id="lot-number"
+          label="Lot number"
+          error={errorAt("lotNumber")}
+          description={lotHint}
+          action={
+            !locked && !lotNumber.trim() && suggestedLot.data ? (
+              <button
+                type="button"
+                className="text-xs font-medium text-link hover:underline"
+                onClick={() =>
+                  form.setValue("lotNumber", suggestedLot.data!, { shouldDirty: true, shouldValidate: true })
+                }
+              >
+                Use {suggestedLot.data}
+              </button>
+            ) : null
+          }
+        >
           <Controller
             control={form.control}
             name="lotNumber"
@@ -149,7 +170,7 @@ export function StepDetails({
                 onChange={field.onChange}
                 onBlur={field.onBlur}
                 name={field.name}
-                placeholder="e.g. LOT-45"
+                placeholder={suggestedLot.data ? `e.g. ${suggestedLot.data}` : "e.g. LOT-45"}
                 readOnly={locked}
                 className={locked ? "bg-muted" : undefined}
                 autoFocus={!locked}

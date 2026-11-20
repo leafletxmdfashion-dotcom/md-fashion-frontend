@@ -21,7 +21,7 @@ import {
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsCount, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RequirePermission } from "@/features/auth/components/require-permission";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
@@ -510,11 +510,11 @@ export function ReworkPage() {
             <TabsList>
               <TabsTrigger value="rework">
                 Rework
-                <TabCount value={toFix} label="pieces to fix" />
+                <TabsCount value={toFix} label="pieces to fix" />
               </TabsTrigger>
               <TabsTrigger value="rejects">
                 Rejects
-                <TabCount value={rejected} label="pieces rejected" />
+                <TabsCount value={rejected} label="pieces rejected" />
               </TabsTrigger>
             </TabsList>
           </Tabs>
@@ -522,18 +522,5 @@ export function ReworkPage() {
         </div>
       </Page>
     </RequirePermission>
-  );
-}
-
-function TabCount({ value, label }: { value: number | undefined; label: string }) {
-  if (!value) return null;
-
-  return (
-    <span
-      aria-label={`${value} ${label}`}
-      className="rounded-full bg-muted-foreground/10 px-1.5 text-xs font-medium text-muted-foreground tabular-nums in-data-active:bg-current/15 in-data-active:text-inherit"
-    >
-      {value.toLocaleString("en-IN")}
-    </span>
   );
 }

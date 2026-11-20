@@ -177,6 +177,25 @@ export function InwardList() {
     <FabricPage
       title="Purchase / Inward"
       description="Fabric received from suppliers. Adding a purchase creates the fabric if it is new and adds it to stock through the ledger."
+      actions={
+        <>
+        {canAdjust ? (
+          <Button
+            variant="outline"
+            onClick={() => setDialog({ kind: "adjust", fabricId: table.filters.fabricId, key: Date.now() })}
+          >
+            <SlidersHorizontal aria-hidden />
+            Adjust stock
+          </Button>
+        ) : null}
+        {canPost ? (
+          <Button onClick={() => setDialog({ kind: "purchase", key: Date.now() })}>
+            <Plus aria-hidden />
+            Add purchase
+          </Button>
+        ) : null}
+        </>
+      }
     >
       <div className="grid gap-4">
         {/* Totals follow the search and filters; reversed purchases do not count. */}
@@ -275,21 +294,6 @@ export function InwardList() {
                   <span className="rounded-full bg-warning-soft px-1.5 text-xs text-warning tabular-nums">
                     {data.billsPending}
                   </span>
-                </Button>
-              ) : null}
-              {canAdjust ? (
-                <Button
-                  variant="outline"
-                  onClick={() => setDialog({ kind: "adjust", fabricId: table.filters.fabricId, key: Date.now() })}
-                >
-                  <SlidersHorizontal aria-hidden />
-                  Adjust stock
-                </Button>
-              ) : null}
-              {canPost ? (
-                <Button onClick={() => setDialog({ kind: "purchase", key: Date.now() })}>
-                  <Plus aria-hidden />
-                  Add purchase
                 </Button>
               ) : null}
             </>

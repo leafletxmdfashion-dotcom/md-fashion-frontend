@@ -26,6 +26,10 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,
+  // Development only. The corner badge covered the sidebar's account menu (bottom-left), the
+  // alerts bell (top-right) or the settings save bar (bottom-right). Runtime errors still open
+  // Next's full error overlay.
+  devIndicators: false,
   // Stop `next dev` from writing AGENTS.md for AI coding agents.
   agentRules: false,
   experimental: {

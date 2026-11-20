@@ -82,4 +82,18 @@ function TabsContent({ className, ...props }: TabsPrimitive.Panel.Props) {
   return <TabsPrimitive.Panel data-slot="tabs-content" className={cn("min-w-0 outline-none", className)} {...props} />
 }
 
-export { Tabs, TabsList, TabsTrigger, TabsContent }
+/** Count chip inside a tab ("Rework 6"); hidden at zero. */
+function TabsCount({ value, label }: { value: number | undefined; label: string }) {
+  if (!value) return null
+
+  return (
+    <span
+      aria-label={`${value} ${label}`}
+      className="rounded-full bg-muted-foreground/10 px-1.5 text-xs font-medium text-muted-foreground tabular-nums in-data-active:bg-current/15 in-data-active:text-inherit"
+    >
+      {value.toLocaleString("en-IN")}
+    </span>
+  )
+}
+
+export { Tabs, TabsList, TabsTrigger, TabsContent, TabsCount }

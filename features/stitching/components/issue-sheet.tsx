@@ -13,6 +13,8 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { ApprovalNote, useNeedsApproval } from "@/features/approvals/approval-note";
+import { handledAsApproval } from "@/features/approvals/approval-requested";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate } from "@/features/fabric/lib/format";
@@ -38,6 +40,7 @@ function ReverseForm({
 }) {
   const reverseIssue = useReverseIssue();
   const reverseReceipt = useReverseReceipt();
+  const needsApproval = useNeedsApproval("reversal");
   const [reason, setReason] = useState("");
   const pending = reverseIssue.isPending || reverseReceipt.isPending;
   const error = reverseIssue.error ?? reverseReceipt.error;
@@ -54,14 +57,16 @@ function ReverseForm({
           : `${label} reversed. The pieces are back with ${issue.team.name}; its pay was reversed.`,
       );
       onDone();
-    } catch {
-      // Shown below from the mutation's error.
+    } catch (caught) {
+      // Held for approval: say so and close; any other error shows below from the mutation.
+      handledAsApproval(caught, onDone);
     }
   };
 
   return (
     <div className="grid gap-3 rounded-lg border border-destructive/30 bg-destructive-soft/40 p-3">
       <p className="text-[13px] font-medium">Reverse {label}?</p>
+      <ApprovalNote kind="reversal" />
       {error ? <FormAlert>{error instanceof ApiError ? error.message : "Could not reverse."}</FormAlert> : null}
       <Field id="reverse-reason" label="Reason">
         <Textarea
@@ -85,7 +90,7 @@ function ReverseForm({
           onClick={() => void submit()}
         >
           {pending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-          Reverse {label}
+          {needsApproval ? "Request reversal" : `Reverse ${label}`}
         </Button>
       </div>
     </div>

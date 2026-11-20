@@ -143,10 +143,21 @@ api.interceptors.request.use(async (config) => {
   return config;
 });
 
+/** A correction the server held for approval (202): nothing changed yet; see Approvals. */
+export class ApprovalRequested extends Error {
+  constructor(readonly approval: { id: string; number: number; typeLabel: string; title: string }) {
+    super(`Sent for approval: ${approval.typeLabel}.`);
+    this.name = "ApprovalRequested";
+  }
+}
+
 api.interceptors.response.use(
   (response) => {
     captureRotatedToken(response.headers);
     markServerActivity();
+    // Approval rules held a reversal or adjustment: callers treat it as "sent", not as done.
+    const held = response.status === 202 ? (response.data as { data?: { approval?: unknown } })?.data?.approval : null;
+    if (held) throw new ApprovalRequested(held as ApprovalRequested["approval"]);
     return response;
   },
   async (error: unknown) => {

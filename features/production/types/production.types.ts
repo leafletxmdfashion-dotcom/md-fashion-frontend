@@ -205,7 +205,15 @@ export interface CuttingMovement {
 
 export interface LotCostEntry {
   id: string;
-  kind: "FABRIC_CONSUMED" | "FABRIC_WASTAGE" | "CUTTING_LABOUR";
+  kind:
+    | "FABRIC_CONSUMED"
+    | "FABRIC_WASTAGE"
+    | "CUTTING_LABOUR"
+    | "STITCHING_LABOUR"
+    | "PACKING_LABOUR"
+    | "ACCESSORIES"
+    | "PROCESSING"
+    | "OTHER_DIRECT";
   batchNumber: number;
   date: string;
   quantity: string;
