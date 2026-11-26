@@ -26,6 +26,8 @@ export type Permission =
   | "karigar.manage"
   | "costing.view"
   | "costing.manage"
+  | "seasons.view"
+  | "seasons.manage"
   | "rates.manage"
   | "reports.view"
   | "settings.manage"

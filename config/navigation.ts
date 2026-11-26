@@ -3,6 +3,7 @@ import {
   Calculator,
   ChartNoAxesCombined,
   FileClock,
+  FolderClock,
   LayoutDashboard,
   Package,
   PackagePlus,
@@ -123,6 +124,12 @@ export const navigation: NavGroup[] = [
         href: "/costing",
         icon: Calculator,
         permission: "costing.view",
+      },
+      {
+        title: "Seasons",
+        href: "/seasons",
+        icon: FolderClock,
+        permission: "seasons.view",
       },
       {
         title: "Reports",
