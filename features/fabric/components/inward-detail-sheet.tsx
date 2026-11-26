@@ -13,8 +13,6 @@ import { StatusChip } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
-import { ApprovalNote, useNeedsApproval } from "@/features/approvals/approval-note";
-import { handledAsApproval } from "@/features/approvals/approval-requested";
 import { useSingleSubmit } from "@/hooks/use-single-submit";
 import { ApiError } from "@/lib/api-client";
 
@@ -35,7 +33,6 @@ export function InwardDetailSheet({
   onOpenChange: (open: boolean) => void;
 }) {
   const reverse = useReverseInward();
-  const needsApproval = useNeedsApproval("reversal");
   const single = useSingleSubmit();
   const [reversing, setReversing] = useState(false);
   const [reason, setReason] = useState("");
@@ -61,7 +58,6 @@ export function InwardDetailSheet({
             );
             close(false);
           },
-          onError: (caught) => handledAsApproval(caught, () => close(false)),
           onSettled: release,
         },
       ),
@@ -133,7 +129,6 @@ export function InwardDetailSheet({
                     Reversing posts an equal stock-out of {formatQty(inward.quantity, inward.fabric.unit)}. The purchase
                     stays on record, marked reversed.
                   </p>
-                  <ApprovalNote kind="reversal" />
                   {error && error.code !== "VALIDATION_ERROR" ? <FormAlert>{error.message}</FormAlert> : null}
                   <Field
                     id="reverse-reason"
@@ -160,7 +155,7 @@ export function InwardDetailSheet({
                       onClick={onReverse}
                     >
                       {reverse.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-                      {needsApproval ? "Request reversal" : "Reverse purchase"}
+                      Reverse purchase
                     </Button>
                   </div>
                 </div>

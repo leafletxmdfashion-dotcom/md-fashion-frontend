@@ -126,13 +126,13 @@ const presetOf = (from: string, to: string) =>
 const isNumeric = (column: Column) => column.type === "number" || column.type === "money";
 
 /** Long free text wraps; names, codes and dates stay on one line (the table scrolls instead). */
-const WRAPS = new Set(["reason", "change", "record", "description"]);
+const WRAPS = new Set(["reason", "change", "record", "description", "check", "details"]);
 
 const STATUS_TONE: [RegExp, StatusTone][] = [
-  [/out of stock|reject|revers|cancel/i, "danger"],
+  [/out of stock|reject|revers|cancel|mismatch/i, "danger"],
   [/low|pending/i, "warning"],
   [/active|progress/i, "info"],
-  [/^ok$|approv|complete|done/i, "success"],
+  [/^ok$|approv|complete|done|^balanced$/i, "success"],
 ];
 
 const statusTone = (value: string): StatusTone =>

@@ -38,8 +38,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { ApprovalNote, useNeedsApproval } from "@/features/approvals/approval-note";
-import { handledAsApproval } from "@/features/approvals/approval-requested";
 import { RequirePermission } from "@/features/auth/components/require-permission";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
@@ -403,7 +401,6 @@ function EntryDialog({
   const { data: user } = useCurrentUser();
   const entry = usePackingEntry(id);
   const reverse = useReversePacking();
-  const needsApproval = useNeedsApproval("reversal");
   const setRate = useSetPackingRate();
   const [rating, setRating] = useState(false);
   const canRate = hasPermission(user, "rates.manage") && hasPermission(user, "costing.view");
@@ -420,7 +417,6 @@ function EntryDialog({
       toast.success(`${data ? packingNumber(data.number) : "Entry"} reversed.`);
       onOpenChange(false);
     } catch (caught) {
-      if (handledAsApproval(caught, () => onOpenChange(false))) return;
 
       setError(caught instanceof ApiError ? caught.message : "Could not reverse.");
     }
@@ -537,7 +533,6 @@ function EntryDialog({
                     onChange={(e) => setReason(e.target.value)}
                   />
                 </Field>
-                <ApprovalNote kind="reversal" />
               </div>
             ) : null}
           </div>
@@ -547,7 +542,7 @@ function EntryDialog({
             reversing ? (
               <Button type="button" variant="destructive" disabled={reverse.isPending} onClick={() => void submit()}>
                 {reverse.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-                {needsApproval ? "Request reversal" : "Reverse entry"}
+                Reverse entry
               </Button>
             ) : (
               <Button type="button" variant="outline" onClick={() => setReversing(true)}>

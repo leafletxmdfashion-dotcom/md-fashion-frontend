@@ -14,8 +14,6 @@ export interface Settings {
   defaultReorderLevel: number | null;
   /** Suggests the next lot number: {seq} and optionally {year}. */
   lotNumberPattern: string;
-  approveAdjustments: boolean;
-  approveReversals: boolean;
   updatedBy: string | null;
   updatedAt: string;
 }

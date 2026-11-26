@@ -78,6 +78,7 @@ export const SENSITIVE: ReadonlySet<Permission> = new Set<Permission>([
   "cutting.reverse",
   "stitching.reverse",
   "godown.manage",
+  "godown.import",
 ]);
 
 const initials = (name: string) =>

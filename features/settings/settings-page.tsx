@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, Check, Factory, Loader2, Pencil, ShieldCheck, Wallet, X } from "lucide-react";
+import { Building2, Check, Factory, Loader2, Pencil, Wallet, X } from "lucide-react";
 import { useDeferredValue, useState } from "react";
 import { toast } from "sonner";
 
@@ -30,7 +30,7 @@ import { useNextLotNumber, useSaveSettings, useSettings, type Settings, type Set
 
 const PATTERNS = ["LOT-{seq}", "L-{seq}", "L-{year}-{seq}", "LOT{seq}"];
 
-type Tab = "company" | "production" | "approvals" | "money";
+type Tab = "company" | "production" | "money";
 
 /** Text field values as typed; numbers as text so a blank stays blank. */
 interface Draft {
@@ -39,8 +39,6 @@ interface Draft {
   phone: string;
   defaultReorderLevel: string;
   lotNumberPattern: string;
-  approveAdjustments: boolean;
-  approveReversals: boolean;
 }
 
 /** Which tab each saved field lives on, to mark tabs with unsaved changes or errors. */
@@ -50,8 +48,6 @@ const TAB_OF: Record<keyof Draft, Tab> = {
   phone: "company",
   defaultReorderLevel: "production",
   lotNumberPattern: "production",
-  approveAdjustments: "approvals",
-  approveReversals: "approvals",
 };
 
 const draftOf = (settings: Settings): Draft => ({
@@ -60,8 +56,6 @@ const draftOf = (settings: Settings): Draft => ({
   phone: settings.phone ?? "",
   defaultReorderLevel: settings.defaultReorderLevel === null ? "" : String(settings.defaultReorderLevel),
   lotNumberPattern: settings.lotNumberPattern,
-  approveAdjustments: settings.approveAdjustments,
-  approveReversals: settings.approveReversals,
 });
 
 const inputOf = (draft: Draft): SettingsInput => ({
@@ -70,8 +64,6 @@ const inputOf = (draft: Draft): SettingsInput => ({
   phone: draft.phone.trim() || null,
   defaultReorderLevel: draft.defaultReorderLevel.trim() ? Number(draft.defaultReorderLevel) : null,
   lotNumberPattern: draft.lotNumberPattern.trim(),
-  approveAdjustments: draft.approveAdjustments,
-  approveReversals: draft.approveReversals,
 });
 
 function patternError(pattern: string): string | undefined {
@@ -105,33 +97,6 @@ function Card({
       </header>
       <div className={flush ? undefined : "p-4 sm:p-5"}>{children}</div>
     </section>
-  );
-}
-
-function RuleRow({
-  id,
-  title,
-  description,
-  checked,
-  onChange,
-}: {
-  id: string;
-  title: string;
-  description: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <li className="flex items-start justify-between gap-6 px-4 py-4 sm:px-5">
-      <label htmlFor={id} className="grid gap-0.5 text-[13px]">
-        <span className="flex items-center gap-2 font-medium">
-          {title}
-          <StatusChip tone={checked ? "success" : "neutral"}>{checked ? "On" : "Off"}</StatusChip>
-        </span>
-        <span className="text-muted-foreground">{description}</span>
-      </label>
-      <Switch id={id} checked={checked} onCheckedChange={(value) => onChange(value === true)} className="mt-0.5" />
-    </li>
   );
 }
 
@@ -291,7 +256,6 @@ function SettingsForm({ settings, canMoney }: { settings: Settings; canMoney: bo
   const tabs: { value: Tab; label: string; icon: typeof Building2 }[] = [
     { value: "company", label: "Company", icon: Building2 },
     { value: "production", label: "Production", icon: Factory },
-    { value: "approvals", label: "Approvals", icon: ShieldCheck },
     ...(canMoney ? [{ value: "money" as const, label: "Money entries", icon: Wallet }] : []),
   ];
   const tab: Tab = tabs.some((item) => item.value === url.filters.tab) ? (url.filters.tab as Tab) : "company";
@@ -476,31 +440,6 @@ function SettingsForm({ settings, canMoney }: { settings: Settings; canMoney: bo
           </>
         ) : null}
 
-        {tab === "approvals" ? (
-          <Card
-            title="Approval rules"
-            description="When a rule is on, these corrections become requests that an approver accepts in Approvals. The Owner's own corrections always go straight through."
-            flush
-          >
-            <ul className="divide-y">
-              <RuleRow
-                id="rule-reversals"
-                title="Reversals need approval"
-                description="Reversing a posted purchase, cutting, stitching issue or receipt, packing entry, dispatch or payment."
-                checked={draft.approveReversals}
-                onChange={(value) => set("approveReversals", value)}
-              />
-              <RuleRow
-                id="rule-adjustments"
-                title="Stock adjustments need approval"
-                description="Fabric stock corrections and godown count corrections."
-                checked={draft.approveAdjustments}
-                onChange={(value) => set("approveAdjustments", value)}
-              />
-            </ul>
-          </Card>
-        ) : null}
-
         {tab === "money" && canMoney ? <MoneyKinds /> : null}
       </div>
 
@@ -544,7 +483,7 @@ export function SettingsPage() {
     <RequirePermission permission="settings.manage" title="Settings">
       <Page
         title="Settings"
-        description="Company details, lot numbering, stock alerts, approval rules and money entries."
+        description="Company details, lot numbering, stock alerts and money entries."
       >
         {settings.data ? (
           <SettingsForm

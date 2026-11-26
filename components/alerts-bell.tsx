@@ -15,13 +15,13 @@ interface Alert {
   href: string;
 }
 
-/** Header bell: work waiting on someone (approvals, rates, bills, low fabric), each a link to the list. */
+/** Header bell: work waiting on someone (rates, bills, low fabric), each a link to the list. */
 export function AlertsBell() {
   const [open, setOpen] = useState(false);
   const alerts = useQuery({
-    queryKey: ["approvals", "alerts"],
+    queryKey: ["alerts"],
     queryFn: async ({ signal }) =>
-      (await unwrap(api.get<ApiSuccess<{ items: Alert[] }>>("/approvals/alerts", { signal }))).items,
+      (await unwrap(api.get<ApiSuccess<{ items: Alert[] }>>("/alerts", { signal }))).items,
     refetchInterval: 60_000,
     staleTime: 30_000,
   });
