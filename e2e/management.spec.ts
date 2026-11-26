@@ -127,6 +127,38 @@ test("an owner reads a lot's cost sheet, adds a cost, runs reports and sets lot 
     lines: [{ sizeLabel: "M", quantity: 30 }],
   });
 
+  // The cutting master is paid by the season: the item's season rate sets the lot's cutting cost.
+  await page.evaluate(async () => {
+    const csrf = ((await (await fetch("/api/v1/auth/csrf")).json()) as { data: { csrfToken: string } }).data.csrfToken;
+    const season = ((await (await fetch("/api/v1/seasons")).json()) as { data: { current: { id: string } } }).data
+      .current;
+    const { rates } = (
+      (await (await fetch(`/api/v1/seasons/${season.id}/rates`)).json()) as {
+        data: { rates: { articleId: string; rate: string | null }[] };
+      }
+    ).data;
+
+    for (const rate of rates.filter((item) => item.rate === null)) {
+      const res = await fetch(`/api/v1/seasons/${season.id}/rates`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+        body: JSON.stringify({ articleId: rate.articleId, rate: 2 }),
+      });
+
+      if (!res.ok) throw new Error(`rate: ${res.status} ${await res.text()}`);
+    }
+  });
+
+  // The master's season sheet, as on the factory's own: C and S pieces per item, rate, amount.
+  await page.goto("/karigar/cutting-pay");
+  await page.getByRole("button", { name: /Mgmt Cutter/ }).click();
+
+  const sheet = page.getByRole("region", { name: /Mgmt Cutter/ });
+
+  await expect(sheet.getByRole("columnheader", { name: "C pics" })).toBeVisible();
+  await expect(sheet.getByRole("row", { name: /MG-1/ })).toContainText("84");
+  await expect(sheet.getByRole("row", { name: /MG-1/ })).toContainText("Rs 2.00");
+
   // 1 · Costing: the overview, the lot's sheet, a manual cost added and taken off, then completed and reopened.
   await page.goto("/costing");
   await expect(page.getByRole("heading", { name: "Cost by month" })).toBeVisible();

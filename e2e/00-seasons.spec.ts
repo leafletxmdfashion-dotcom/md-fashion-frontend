@@ -46,40 +46,42 @@ test("seasons: start, end and start again; a past season opens read-only and lis
 
   const start = page.getByRole("dialog", { name: "Start your first season" });
 
-  await start.getByRole("radio", { name: "Winter" }).click();
-  await start.getByLabel("Year (BS)").fill("2081");
-  await expect(start.getByLabel("Name")).toHaveValue("Winter 2081");
+  // Just a name and a start date: no kinds, no planned length.
+  await start.getByLabel("Season name").fill("Winter 81");
   await start.getByLabel("Starts on").fill("2025-01-01");
-  await start.getByRole("radio", { name: "6 months" }).click();
-  await expect(start.getByLabel("Planned to end on")).toHaveValue("2025-06-30");
-  await expect(start).toContainText("Winter 2081 runs from 1 Jan 2025, planned to about 30 Jun 2025 (181 days).");
   await start.getByRole("button", { name: "Start season" }).click();
-  await expect(page.getByText("Winter 2081 has started.")).toBeVisible();
+  await expect(page.getByText("Winter 81 has started.")).toBeVisible();
 
-  const winter = page.getByRole("region", { name: "Winter 2081" });
+  const winter = page.getByRole("region", { name: "Winter 81" });
 
-  await expect(winter).toContainText("Started 1 Jan 2025 by");
-  await expect(winter).toContainText("days past the planned end");
+  await expect(winter).toContainText(/Day [\d,]+ · started 1 Jan 2025 by/);
 
-  // Edit it, then work in it.
+  // Rename it, then work in it.
   await winter.getByRole("button", { name: "Edit" }).click();
 
-  const edit = page.getByRole("dialog", { name: "Edit Winter 2081" });
+  const edit = page.getByRole("dialog", { name: "Edit Winter 81" });
 
-  await edit.getByLabel("Planned to end on").fill("2025-12-31");
+  await edit.getByLabel("Season name").fill("Winter 2081");
   await edit.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Season saved.")).toBeVisible();
   expect((await api(page, "/api/v1/fabrics/inwards", purchase("2025-06-01"))).status).toBe(201);
 
-  // 2 · End it on 31 Dec 2025. The next is not started for you.
+  // 2 · End it. The dialog ends it today and says what carries on; to build a past season, this one
+  // is ended on 31 Dec 2025 through the API.
   await page.getByRole("button", { name: "End season" }).click();
 
-  const end = page.getByRole("dialog", { name: "End Winter 2081?" });
+  const end = page.getByRole("dialog", { name: "End Winter 2081 today?" });
 
-  await expect(end).toContainText("The next season is not started for you.");
-  await end.getByLabel("Last day of the season").fill("2025-12-31");
-  await end.getByRole("button", { name: "End Winter 2081" }).click();
-  await expect(page.getByText("Winter 2081 has ended. Start the next season when you are ready.")).toBeVisible();
+  await expect(end.getByText("Carries on into the next season")).toBeVisible();
+  await expect(end.getByText("Fabric in store")).toBeVisible();
+  await end.getByRole("button", { name: "Keep it open" }).click();
+
+  const { id } = await page.evaluate(
+    async () => ((await (await fetch("/api/v1/seasons")).json()) as { data: { current: { id: string } } }).data.current,
+  );
+
+  expect((await api(page, `/api/v1/seasons/${id}/end`, { endDate: "2025-12-31" })).status).toBe(200);
+  await page.reload();
   await expect(page.getByText("No season is open", { exact: true })).toBeVisible();
 
   const none = await api(page, "/api/v1/fabrics/inwards", purchase(new Date().toISOString().slice(0, 10)));
@@ -93,10 +95,9 @@ test("seasons: start, end and start again; a past season opens read-only and lis
   const next = page.getByRole("dialog", { name: "Start the next season" });
 
   await expect(next.getByLabel("Starts on")).toHaveValue("2026-01-01");
-  await next.getByRole("radio", { name: "Summer" }).click();
-  await next.getByLabel("Year (BS)").fill("2082");
-  await next.getByRole("radio", { name: "Custom" }).click();
-  await next.getByLabel("Planned to end on").fill("2030-12-31");
+  // The name is suggested from the last one ("Winter 2081" → "Winter 2082"); typed over here.
+  await expect(next.getByLabel("Season name")).toHaveValue("Winter 2082");
+  await next.getByLabel("Season name").fill("Summer 2082");
   await next.getByRole("button", { name: "Start season" }).click();
   await expect(page.getByText("Summer 2082 has started.")).toBeVisible();
 
@@ -119,7 +120,7 @@ test("seasons: start, end and start again; a past season opens read-only and lis
   await expect(page.getByRole("button", { name: "Add purchase" })).toHaveCount(0);
 
   // Moving around keeps the past season.
-  await page.getByRole("link", { name: "Cutting" }).click();
+  await page.getByRole("link", { name: "Cutting", exact: true }).click();
   await expect(page).toHaveURL(/\/cutting\?season=winter-2081/);
   await expect(page.getByText("Viewing Winter 2081").filter({ visible: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "New cutting" })).toHaveCount(0);

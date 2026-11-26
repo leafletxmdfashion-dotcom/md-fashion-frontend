@@ -2,6 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2, Plus, UserRound } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Controller, useForm, useWatch, type UseFormReturn } from "react-hook-form";
@@ -57,6 +58,9 @@ const CATEGORIES = KARIGAR_CATEGORIES;
 // SAFETY: the label map is a total Record over the union, so its keys are exactly the union members.
 const PAY_MODES = Object.keys(PAY_MODE_LABEL) as PayMode[];
 
+// Season pay is for cutting masters only, and they always have it: it is not offered as a choice.
+const CHOOSABLE_PAY_MODES = PAY_MODES.filter((mode) => mode !== "SEASONAL");
+
 const schema = z
   .object({
     name: z.string().trim().min(1, "Name is required.").max(100),
@@ -66,7 +70,7 @@ const schema = z
       .max(20, "Keep the phone under 20 characters.")
       .regex(/^$|^\+?[\d\s()-]{7,}$/, "Enter a phone number, digits only."),
     category: z.enum(KARIGAR_CATEGORIES),
-    payMode: z.enum(["PER_PIECE", "PER_PALA", "PER_KG", "FIXED_JOB", "SALARY"]),
+    payMode: z.enum(["PER_PIECE", "PER_PALA", "PER_KG", "FIXED_JOB", "SALARY", "SEASONAL"]),
     payRate: z.number({ invalid_type_error: "Enter the rate." }).min(0, "Rate cannot be negative."),
     active: z.boolean(),
     notes: z.string().trim().max(500),
@@ -153,6 +157,7 @@ function KarigarDialog({ karigar, onOpenChange }: { karigar?: Karigar; onOpenCha
 
   const { errors, isSubmitting } = form.formState;
   const payMode = useWatch({ control: form.control, name: "payMode" });
+  const seasonal = useWatch({ control: form.control, name: "category" }) === "CUTTING_MASTER";
   const loginChoice = useWatch({ control: form.control, name: "loginChoice" });
   const unit = PAY_UNIT[payMode];
   // A person who already has a login can only keep, change or remove the link here.
@@ -175,10 +180,13 @@ function KarigarDialog({ karigar, onOpenChange }: { karigar?: Karigar; onOpenCha
   const onSubmit = form.handleSubmit(async (values) => {
     try {
       const { userId, login, loginChoice: choice, payRate, ...rest } = values;
+      // Cutting masters are always on season pay; anyone moved off it starts per piece.
+      const mode = seasonal ? "SEASONAL" : values.payMode === "SEASONAL" ? "PER_PIECE" : values.payMode;
       const saved = await save.mutateAsync({
         id: karigar?.id,
         ...rest,
-        ...(canSeeRate ? { payRate: values.payMode === "SALARY" ? 0 : payRate } : {}),
+        payMode: mode,
+        ...(canSeeRate ? { payRate: mode === "SALARY" || mode === "SEASONAL" ? 0 : payRate } : {}),
         phone: values.phone || null,
         notes: values.notes || null,
         ...(canLink && choice === "NEW" ? { login: loginPayload(login) } : {}),
@@ -268,6 +276,17 @@ function KarigarDialog({ karigar, onOpenChange }: { karigar?: Karigar; onOpenCha
 
             <section className="grid gap-4 border-t pt-5" aria-labelledby="karigar-pay-heading">
               <SectionHeading id="karigar-pay-heading">Pay</SectionHeading>
+              {seasonal ? (
+                <p className="rounded-lg border bg-muted/40 px-3 py-2 text-[13px] text-muted-foreground">
+                  <span className="font-medium text-foreground">Paid by the season.</span> A cutting master earns the
+                  pieces they cut, once stitched, at each item&apos;s season rate. Set the rates and see what is due
+                  on{" "}
+                  <Link href="/karigar/cutting-pay" className="font-medium text-link underline-offset-2 hover:underline">
+                    Cutting pay
+                  </Link>
+                  .
+                </p>
+              ) : (
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field id="karigar-pay" label="Paid" error={errors.payMode?.message}>
                   <Controller
@@ -275,18 +294,18 @@ function KarigarDialog({ karigar, onOpenChange }: { karigar?: Karigar; onOpenCha
                     name="payMode"
                     render={({ field }) => (
                       <Select
-                        items={PAY_MODES.map((value) => ({
+                        items={CHOOSABLE_PAY_MODES.map((value) => ({
                           value,
                           label: PAY_MODE_LABEL[value],
                         }))}
-                        value={field.value}
+                        value={field.value === "SEASONAL" ? "PER_PIECE" : field.value}
                         onValueChange={(next) => next && field.onChange(next)}
                       >
                         <SelectTrigger id="karigar-pay" className="w-full">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {PAY_MODES.map((value) => (
+                          {CHOOSABLE_PAY_MODES.map((value) => (
                             <SelectItem key={value} value={value}>
                               {PAY_MODE_LABEL[value]}
                             </SelectItem>
@@ -325,6 +344,7 @@ function KarigarDialog({ karigar, onOpenChange }: { karigar?: Karigar; onOpenCha
                   </p>
                 )}
               </div>
+              )}
               <Field id="karigar-notes" label="Notes" error={errors.notes?.message}>
                 <Textarea
                   {...fieldProps("karigar-notes", errors.notes?.message)}

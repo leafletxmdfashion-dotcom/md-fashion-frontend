@@ -25,7 +25,7 @@ export const KARIGAR_CATEGORIES = [
 
 export type KarigarCategory = (typeof KARIGAR_CATEGORIES)[number];
 
-export type PayMode = "PER_PIECE" | "PER_PALA" | "PER_KG" | "FIXED_JOB" | "SALARY";
+export type PayMode = "PER_PIECE" | "PER_PALA" | "PER_KG" | "FIXED_JOB" | "SALARY" | "SEASONAL";
 
 export type ListFilters = Record<string, string | number | undefined>;
 

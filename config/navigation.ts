@@ -109,6 +109,12 @@ export const navigation: NavGroup[] = [
         permission: "payments.view",
       },
       {
+        title: "Cutting pay",
+        href: "/karigar/cutting-pay",
+        icon: Scissors,
+        permission: "payments.view",
+      },
+      {
         title: "My Ledger",
         href: "/my-ledger",
         icon: BookUser,

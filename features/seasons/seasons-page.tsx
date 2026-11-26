@@ -1,17 +1,16 @@
 "use client";
 
 import {
+  AlertTriangle,
   CalendarClock,
   CalendarPlus,
   Folder,
-  Leaf,
   Loader2,
   Lock,
   Pencil,
-  Snowflake,
+  RotateCcw,
+  Scissors,
   Square,
-  Sun,
-  type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -23,6 +22,7 @@ import { Page } from "@/components/page-header";
 import { EmptyState, ErrorState } from "@/components/states";
 import { StatusChip } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -32,64 +32,30 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { RequirePermission } from "@/features/auth/components/require-permission";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
-import { formatDate, todayISO } from "@/features/fabric/lib/format";
+import { formatDate, formatMoney, todayISO } from "@/features/fabric/lib/format";
 import { ApiError } from "@/lib/api-client";
-import { seasonSlug } from "./season-context";
-import { cn } from "@/lib/utils";
 
+import { seasonSlug } from "./season-context";
 import {
+  useCloseCheck,
   useEndSeason,
+  useReopenSeason,
   useSeasons,
   useStartSeason,
   useUpdateSeason,
   type Season,
-  type SeasonKind,
+  type SeasonFigures,
   type SeasonList,
 } from "./seasons.api";
 
-const KIND: Record<SeasonKind, { label: string; icon: LucideIcon }> = {
-  SUMMER: { label: "Summer", icon: Sun },
-  WINTER: { label: "Winter", icon: Snowflake },
-  OTHER: { label: "Other", icon: Leaf },
-};
-
-const KINDS = (Object.keys(KIND) as SeasonKind[]).map((value) => ({ value, label: KIND[value].label }));
-
-const LENGTHS = [
-  { value: "3", label: "3 months" },
-  { value: "4", label: "4 months" },
-  { value: "6", label: "6 months" },
-  { value: "custom", label: "Custom" },
-] as const;
-
-type Length = (typeof LENGTHS)[number]["value"];
-
-const n = (value: number) => value.toLocaleString("en-IN");
+const n = (value: number) => value.toLocaleString("en-IN", { maximumFractionDigits: 2 });
 
 const plural = (count: number, word: string) => `${n(count)} ${word}${count === 1 ? "" : "s"}`;
-
-/** YYYY-MM-DD plus whole months, then back a day: "3 months from 1 Jan" ends 31 Mar. */
-function addMonths(date: string, months: number): string {
-  const [year, month, day] = date.split("-").map(Number) as [number, number, number];
-  const end = new Date(Date.UTC(year, month - 1 + months, day) - 86_400_000);
-
-  return end.toISOString().slice(0, 10);
-}
-
-const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000) + 1;
-
-/** The BS year for a date, near enough to suggest (BS starts mid-April). */
-function bsYear(date: string): number {
-  const [year, month] = date.split("-").map(Number) as [number, number];
-
-  return year + (month >= 4 ? 57 : 56);
-}
 
 /** Field errors from the API by field name, plus its message for anything else. */
 function apiErrors(caught: unknown): { fields: Record<string, string>; message: string } {
@@ -101,41 +67,23 @@ function apiErrors(caught: unknown): { fields: Record<string, string>; message: 
   };
 }
 
-/** Starts a season: kind and BS year name it, then when it starts and how long it should run. */
+/** "Garmi 2082" → "Garmi 2083": the last name with its number moved on, as a starting point. */
+function nextName(last: string | null): string {
+  const match = last?.match(/^(.*?)(\d+)(\D*)$/);
+
+  return match ? `${match[1]}${Number(match[2]) + 1}${match[3]}` : "";
+}
+
+/** Starts a season: a name and the day it starts. It runs until the admin ends it. */
 function StartDialog({ data, onOpenChange }: { data: SeasonList; onOpenChange: (open: boolean) => void }) {
   const startSeason = useStartSeason();
   const { next } = data;
-  const firstKind: SeasonKind = next.suggestedKind ?? (Number(next.suggestedStart.slice(5, 7)) >= 10 ? "WINTER" : "SUMMER");
-  const firstYear =
-    next.lastYear === null ? bsYear(next.suggestedStart) : next.suggestedKind === "SUMMER" ? next.lastYear + 1 : next.lastYear;
-  const [kind, setKind] = useState<SeasonKind>(firstKind);
-  const [year, setYear] = useState(String(firstYear));
-  const [name, setName] = useState(`${KIND[firstKind].label} ${firstYear}`);
-  const [named, setNamed] = useState(false);
+  const [name, setName] = useState(nextName(next.lastName));
   const [startDate, setStartDate] = useState(next.suggestedStart);
-  const [length, setLength] = useState<Length>("3");
-  const [plannedEnd, setPlannedEnd] = useState(addMonths(next.suggestedStart, 3));
   const [notes, setNotes] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const first = data.seasons.length === 0;
-
-  // The name follows the kind and year until it is typed over.
-  const rename = (nextKind: SeasonKind, nextYear: string) => {
-    if (!named) setName(`${KIND[nextKind].label} ${nextYear}`.trim());
-  };
-
-  const setStart = (value: string) => {
-    setStartDate(value);
-
-    if (length !== "custom" && value) setPlannedEnd(addMonths(value, Number(length)));
-  };
-
-  const setRun = (value: Length) => {
-    setLength(value);
-
-    if (value !== "custom" && startDate) setPlannedEnd(addMonths(startDate, Number(value)));
-  };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -143,27 +91,16 @@ function StartDialog({ data, onOpenChange }: { data: SeasonList; onOpenChange: (
 
     const nextErrors: Record<string, string> = {};
 
-    if (!name.trim()) nextErrors.name = "Enter the season's name.";
-
-    if (!/^\d{4}$/.test(year)) nextErrors.year = "Enter the year in BS, e.g. 2082.";
+    if (!name.trim()) nextErrors.name = "Give the season a name, e.g. Summer 2082.";
 
     if (!startDate) nextErrors.startDate = "Choose when the season starts.";
-
-    if (!plannedEnd || plannedEnd < startDate) nextErrors.plannedEnd = "The planned end must be on or after the start.";
 
     setErrors(nextErrors);
 
     if (Object.keys(nextErrors).length > 0) return;
 
     try {
-      const season = await startSeason.mutateAsync({
-        name: name.trim(),
-        kind,
-        year: Number(year),
-        startDate,
-        plannedEnd,
-        notes: notes.trim() || null,
-      });
+      const season = await startSeason.mutateAsync({ name: name.trim(), startDate, notes: notes.trim() || null });
 
       toast.success(`${season.name} has started.`);
       onOpenChange(false);
@@ -177,62 +114,32 @@ function StartDialog({ data, onOpenChange }: { data: SeasonList; onOpenChange: (
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{first ? "Start your first season" : "Start the next season"}</DialogTitle>
           <DialogDescription>
-            Everything posted from its start date belongs to this season, until you end it.
+            Name it as you like. It stays open until you end it; the day you end it is its last day.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-4">
           {formError ? <FormAlert>{formError}</FormAlert> : null}
-          <Field id="season-kind" label="Season">
-            <SegmentedControl
-              id="season-kind"
-              aria-label="Season"
-              fill
-              value={kind}
-              onValueChange={(value) => {
-                setKind(value);
-                rename(value, year);
-              }}
-              options={KINDS}
+          <Field id="season-name" label="Season name" error={errors.name}>
+            <Input
+              {...fieldProps("season-name", errors.name)}
+              autoFocus
+              maxLength={60}
+              placeholder="e.g. Summer 2082"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
             />
           </Field>
-          <div className="grid gap-4 sm:grid-cols-[8rem_minmax(0,1fr)]">
-            <Field id="season-year" label="Year (BS)" error={errors.year}>
-              <Input
-                {...fieldProps("season-year", errors.year)}
-                inputMode="numeric"
-                maxLength={4}
-                value={year}
-                onChange={(event) => {
-                  setYear(event.target.value);
-                  rename(kind, event.target.value);
-                }}
-              />
-            </Field>
-            <Field id="season-name" label="Name" error={errors.name}>
-              <Input
-                {...fieldProps("season-name", errors.name)}
-                maxLength={60}
-                value={name}
-                onChange={(event) => {
-                  setName(event.target.value);
-                  setNamed(true);
-                }}
-              />
-            </Field>
-          </div>
           <Field
             id="season-start"
             label="Starts on"
             error={errors.startDate}
             description={
-              first
-                ? next.firstPosting
-                  ? `Your records go back to ${formatDate(next.firstPosting)}. Start on or before that so they belong to this season.`
-                  : undefined
+              first && next.firstPosting
+                ? `Your records go back to ${formatDate(next.firstPosting)}. Start on or before that so they belong to this season.`
                 : next.earliestStart
                   ? `The last season ended the day before ${formatDate(next.earliestStart)}.`
                   : undefined
@@ -244,29 +151,7 @@ function StartDialog({ data, onOpenChange }: { data: SeasonList; onOpenChange: (
               min={next.earliestStart ?? undefined}
               max={todayISO()}
               value={startDate}
-              onChange={(event) => setStart(event.target.value)}
-            />
-          </Field>
-          <Field id="season-length" label="Planned length" description="Only a reminder. You end the season yourself.">
-            <SegmentedControl
-              id="season-length"
-              aria-label="Planned length"
-              fill
-              value={length}
-              onValueChange={setRun}
-              options={LENGTHS}
-            />
-          </Field>
-          <Field id="season-planned-end" label="Planned to end on" error={errors.plannedEnd}>
-            <Input
-              {...fieldProps("season-planned-end", errors.plannedEnd)}
-              type="date"
-              min={startDate || undefined}
-              value={plannedEnd}
-              onChange={(event) => {
-                setPlannedEnd(event.target.value);
-                setLength("custom");
-              }}
+              onChange={(event) => setStartDate(event.target.value)}
             />
           </Field>
           <Field id="season-notes" label="Notes" description="Optional">
@@ -278,12 +163,6 @@ function StartDialog({ data, onOpenChange }: { data: SeasonList; onOpenChange: (
               onChange={(event) => setNotes(event.target.value)}
             />
           </Field>
-          {startDate && plannedEnd >= startDate ? (
-            <p className="rounded-lg bg-muted/60 px-3 py-2 text-[13px]">
-              <span className="font-medium">{name || "This season"}</span> runs from {formatDate(startDate)}, planned
-              to about {formatDate(plannedEnd)} ({plural(daysBetween(startDate, plannedEnd), "day")}).
-            </p>
-          ) : null}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
@@ -301,10 +180,7 @@ function StartDialog({ data, onOpenChange }: { data: SeasonList; onOpenChange: (
 
 function EditDialog({ season, onOpenChange }: { season: Season; onOpenChange: (open: boolean) => void }) {
   const updateSeason = useUpdateSeason();
-  const [kind, setKind] = useState<SeasonKind>(season.kind);
-  const [year, setYear] = useState(String(season.year));
   const [name, setName] = useState(season.name);
-  const [plannedEnd, setPlannedEnd] = useState(season.plannedEnd);
   const [notes, setNotes] = useState(season.notes ?? "");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -313,17 +189,10 @@ function EditDialog({ season, onOpenChange }: { season: Season; onOpenChange: (o
     event.preventDefault();
     setFormError(null);
 
-    if (!/^\d{4}$/.test(year)) return setErrors({ year: "Enter the year in BS, e.g. 2082." });
+    if (!name.trim()) return setErrors({ name: "Give the season a name." });
 
     try {
-      await updateSeason.mutateAsync({
-        id: season.id,
-        name: name.trim(),
-        kind,
-        year: Number(year),
-        plannedEnd,
-        notes: notes.trim() || null,
-      });
+      await updateSeason.mutateAsync({ id: season.id, name: name.trim(), notes: notes.trim() || null });
       toast.success("Season saved.");
       onOpenChange(false);
     } catch (caught) {
@@ -336,51 +205,19 @@ function EditDialog({ season, onOpenChange }: { season: Season; onOpenChange: (o
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Edit {season.name}</DialogTitle>
-          <DialogDescription>
-            It started on {formatDate(season.startDate)}; that stays. Change its name or when you plan to end it.
-          </DialogDescription>
+          <DialogDescription>It started on {formatDate(season.startDate)}; that stays.</DialogDescription>
         </DialogHeader>
         <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-4">
           {formError ? <FormAlert>{formError}</FormAlert> : null}
-          <Field id="edit-kind" label="Season">
-            <SegmentedControl
-              id="edit-kind"
-              aria-label="Season"
-              fill
-              value={kind}
-              onValueChange={setKind}
-              options={KINDS}
-            />
-          </Field>
-          <div className="grid gap-4 sm:grid-cols-[8rem_minmax(0,1fr)]">
-            <Field id="edit-year" label="Year (BS)" error={errors.year}>
-              <Input
-                {...fieldProps("edit-year", errors.year)}
-                inputMode="numeric"
-                maxLength={4}
-                value={year}
-                onChange={(event) => setYear(event.target.value)}
-              />
-            </Field>
-            <Field id="edit-name" label="Name" error={errors.name}>
-              <Input
-                {...fieldProps("edit-name", errors.name)}
-                maxLength={60}
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-              />
-            </Field>
-          </div>
-          <Field id="edit-planned-end" label="Planned to end on" error={errors.plannedEnd}>
+          <Field id="edit-name" label="Season name" error={errors.name}>
             <Input
-              {...fieldProps("edit-planned-end", errors.plannedEnd)}
-              type="date"
-              min={season.startDate}
-              value={plannedEnd}
-              onChange={(event) => setPlannedEnd(event.target.value)}
+              {...fieldProps("edit-name", errors.name)}
+              maxLength={60}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
             />
           </Field>
           <Field id="edit-notes" label="Notes" description="Optional">
@@ -407,63 +244,149 @@ function EditDialog({ season, onOpenChange }: { season: Season; onOpenChange: (o
   );
 }
 
-/** Ends the open season: says plainly what that does before doing it. */
+/** What the season hands on to the next: stock, open work and balances on its last day. */
+function CarryForward({ figures }: { figures: SeasonFigures }) {
+  const items = [
+    { label: "Fabric in store", value: n(figures.fabricLeft) },
+    { label: "Pieces in godown", value: n(figures.godownLeft) },
+    { label: "Lots still open", value: n(figures.openLots) },
+    { label: "Owed to people", value: formatMoney(figures.payable) },
+  ];
+
+  return (
+    <dl className="grid grid-cols-2 gap-2">
+      {items.map((item) => (
+        <div key={item.label} className="rounded-lg border bg-muted/30 px-3 py-2">
+          <dt className="text-xs text-muted-foreground">{item.label}</dt>
+          <dd className="font-semibold tabular-nums">{item.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** Ends the open season today: checks what is still open, settles cutting pay, says what carries on. */
 function EndDialog({ season, onOpenChange }: { season: Season; onOpenChange: (open: boolean) => void }) {
   const endSeason = useEndSeason();
-  const [endDate, setEndDate] = useState(todayISO());
+  const check = useCloseCheck(season.id);
+  const [payAtCut, setPayAtCut] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const data = check.data;
+  const missing = data?.cuttingPay.filter((person) => person.missingRates.length > 0) ?? [];
+  const pending = data?.cuttingPay.filter((person) => person.pending > 0) ?? [];
+  const blocked = !data || data.blockers.length > 0 || missing.length > 0 || (pending.length > 0 && !payAtCut);
 
   const submit = async () => {
     setError(null);
 
     try {
-      const ended = await endSeason.mutateAsync({ id: season.id, endDate });
+      const ended = await endSeason.mutateAsync({ id: season.id, payAtCut });
 
       toast.success(`${ended.name} has ended. Start the next season when you are ready.`);
       onOpenChange(false);
     } catch (caught) {
-      const { fields, message } = apiErrors(caught);
-
-      setError(fields.endDate ?? message);
+      setError(apiErrors(caught).message);
     }
   };
 
-  const points = [
-    `Nothing can be posted dated ${formatDate(season.startDate)} – ${formatDate(endDate || todayISO())} any more. A mistake found later is corrected today, in the next season.`,
-    "Unfinished work, fabric and godown stock and everyone's balances carry on into the next season by themselves.",
-    "The season stays here with all its records. Nothing is deleted.",
-    "The next season is not started for you. Until you start it, nothing new can be posted.",
-  ];
-
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>End {season.name}?</DialogTitle>
+          <DialogTitle>End {season.name} today?</DialogTitle>
           <DialogDescription>
-            It has run {plural(season.days, "day")} since {formatDate(season.startDate)}.
+            It runs {formatDate(season.startDate)} – {formatDate(todayISO())} ({plural(season.days, "day")}).
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-4 text-[13px]">
+        <div className="grid gap-5 text-[13px]">
           {error ? <FormAlert>{error}</FormAlert> : null}
-          <ul className="grid gap-2">
-            {points.map((point) => (
-              <li key={point} className="flex gap-2.5">
-                <Lock className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                <span>{point}</span>
-              </li>
-            ))}
-          </ul>
-          <Field id="season-end" label="Last day of the season" description="Usually today.">
-            <Input
-              id="season-end"
-              type="date"
-              min={season.startDate}
-              max={todayISO()}
-              value={endDate}
-              onChange={(event) => setEndDate(event.target.value)}
-            />
-          </Field>
+          {check.isError ? (
+            <FormAlert>Could not check the season. Close this and try again.</FormAlert>
+          ) : !data ? (
+            <Skeleton className="h-40 rounded-lg" />
+          ) : (
+            <>
+              {data.blockers.length > 0 ? (
+                <section className="grid gap-2 rounded-lg border border-destructive/30 bg-destructive-soft px-3 py-2.5">
+                  <h3 className="flex items-center gap-1.5 font-semibold text-destructive">
+                    <AlertTriangle className="size-4" aria-hidden />
+                    Finish these first
+                  </h3>
+                  <ul className="grid list-disc gap-1 pl-5">
+                    {data.blockers.map((blocker) => (
+                      <li key={blocker}>{blocker}</li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+
+              {data.cuttingPay.length > 0 ? (
+                <section className="grid gap-2">
+                  <h3 className="font-semibold">Cutting masters&apos; season pay</h3>
+                  <ul className="divide-y rounded-lg border">
+                    {data.cuttingPay.map((person) => (
+                      <li key={person.karigarId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                        <span className="font-medium">{person.name}</span>
+                        <span className="text-muted-foreground tabular-nums">
+                          {person.missingRates.length > 0 ? (
+                            <span className="font-medium text-destructive">
+                              No rate for {person.missingRates.join(", ")}
+                            </span>
+                          ) : (
+                            <>
+                              {formatMoney(Number(person.earned))}
+                              {person.pending > 0 ? ` · ${plural(person.pending, "piece")} not stitched yet` : ""}
+                            </>
+                          )}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  {missing.length > 0 ? (
+                    <p className="text-muted-foreground">
+                      Set the missing rates on{" "}
+                      <Link href="/karigar/cutting-pay" className="font-medium text-link hover:underline">
+                        Cutting pay
+                      </Link>
+                      , then come back.
+                    </p>
+                  ) : null}
+                  {pending.length > 0 ? (
+                    <label htmlFor="pay-at-cut" className="flex items-start gap-2.5 rounded-lg border px-3 py-2.5">
+                      <Checkbox
+                        id="pay-at-cut"
+                        className="mt-0.5"
+                        checked={payAtCut}
+                        onCheckedChange={(checked) => setPayAtCut(checked === true)}
+                      />
+                      <span>
+                        <span className="font-medium">Pay pieces not stitched yet at the cut count</span>
+                        <span className="block text-muted-foreground">
+                          Or keep the season open until they come back from stitching.
+                        </span>
+                      </span>
+                    </label>
+                  ) : null}
+                </section>
+              ) : null}
+
+              <section className="grid gap-2">
+                <h3 className="font-semibold">Carries on into the next season</h3>
+                <CarryForward figures={data.figures} />
+              </section>
+
+              <ul className="grid gap-1.5 text-muted-foreground">
+                <li className="flex gap-2">
+                  <Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                  Its dates are locked: a mistake found later is corrected in the next season.
+                </li>
+                <li className="flex gap-2">
+                  <Folder className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                  It stays here with all its records. Nothing is deleted.
+                </li>
+              </ul>
+            </>
+          )}
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
@@ -472,7 +395,7 @@ function EndDialog({ season, onOpenChange }: { season: Season; onOpenChange: (op
           <Button
             type="button"
             variant="destructive"
-            disabled={endSeason.isPending || !endDate}
+            disabled={endSeason.isPending || blocked}
             onClick={() => void submit()}
           >
             {endSeason.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <Square aria-hidden />}
@@ -484,7 +407,64 @@ function EndDialog({ season, onOpenChange }: { season: Season; onOpenChange: (op
   );
 }
 
-/** The open season: how far into its planned length, and what the admin can do with it. */
+/** Reopens the season that ended last (Owner only): its cutting pay is taken back until it ends again. */
+function ReopenDialog({ season, onOpenChange }: { season: Season; onOpenChange: (open: boolean) => void }) {
+  const reopen = useReopenSeason();
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError(null);
+
+    if (reason.trim().length < 3) return setError("Say why it is being reopened.");
+
+    try {
+      await reopen.mutateAsync({ id: season.id, reason: reason.trim() });
+      toast.success(`${season.name} is open again.`);
+      onOpenChange(false);
+    } catch (caught) {
+      setError(apiErrors(caught).message);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Reopen {season.name}?</DialogTitle>
+          <DialogDescription>
+            Its dates open for posting again, and the cutting masters&apos; season pay is taken back until you end it
+            again.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-4">
+          {error ? <FormAlert>{error}</FormAlert> : null}
+          <Field id="reopen-reason" label="Reason">
+            <Textarea
+              id="reopen-reason"
+              rows={2}
+              maxLength={500}
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+            />
+          </Field>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={reopen.isPending}>
+              {reopen.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <RotateCcw aria-hidden />}
+              Reopen
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** The open season: how long it has run, what it has done, and what the admin can do with it. */
 function CurrentSeason({
   season,
   canManage,
@@ -496,10 +476,15 @@ function CurrentSeason({
   onEdit: () => void;
   onEnd: () => void;
 }) {
-  const Icon = KIND[season.kind].icon;
-  const left = season.plannedDays - season.days;
-  const tone = season.overdueDays > 0 ? "danger" : left <= 7 ? "warning" : "success";
-  const progress = Math.min(100, (season.days / Math.max(1, season.plannedDays)) * 100);
+  const figures = useCloseCheck(season.id).data?.figures;
+  const done = figures
+    ? [
+        { label: "Cut", value: figures.cut },
+        { label: "Stitched", value: figures.stitched },
+        { label: "Packed", value: figures.packed },
+        { label: "Dispatched", value: figures.dispatched },
+      ]
+    : null;
 
   return (
     <section
@@ -508,7 +493,7 @@ function CurrentSeason({
     >
       <div className="flex flex-wrap items-start gap-3">
         <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-success-soft text-success">
-          <Icon className="size-5" aria-hidden />
+          <CalendarClock className="size-5" aria-hidden />
         </span>
         <div className="min-w-48 flex-1">
           <p className="text-xs font-medium text-muted-foreground">Current season</p>
@@ -519,111 +504,97 @@ function CurrentSeason({
             <StatusChip tone="success">Open</StatusChip>
           </div>
           <p className="text-[13px] text-muted-foreground">
-            Started {formatDate(season.startDate)} by {season.startedBy} · planned to end{" "}
-            {formatDate(season.plannedEnd)}
+            Day {n(season.days)} · started {formatDate(season.startDate)} by {season.startedBy}
           </p>
         </div>
-        {canManage ? (
-          <div className="flex basis-full flex-wrap gap-2 sm:basis-auto">
-            <Button variant="outline" onClick={onEdit}>
-              <Pencil aria-hidden />
-              Edit
-            </Button>
-            <Button variant="outline" className="text-destructive hover:text-destructive" onClick={onEnd}>
-              <Square aria-hidden />
-              End season
-            </Button>
-          </div>
-        ) : null}
+        <div className="flex basis-full flex-wrap gap-2 sm:basis-auto">
+          <Button variant="outline" render={<Link href="/karigar/cutting-pay" />} nativeButton={false}>
+            <Scissors aria-hidden />
+            Cutting pay
+          </Button>
+          {canManage ? (
+            <>
+              <Button variant="outline" onClick={onEdit}>
+                <Pencil aria-hidden />
+                Edit
+              </Button>
+              <Button variant="outline" className="text-destructive hover:text-destructive" onClick={onEnd}>
+                <Square aria-hidden />
+                End season
+              </Button>
+            </>
+          ) : null}
+        </div>
       </div>
 
-      <div className="grid gap-1.5">
-        <div className="flex flex-wrap items-baseline justify-between gap-2 text-[13px]">
-          <span className="font-medium tabular-nums">
-            Day {n(season.days)} of {n(season.plannedDays)}
-          </span>
-          <span
-            className={cn(
-              "text-xs tabular-nums",
-              tone === "danger" ? "font-medium text-destructive" : tone === "warning" ? "font-medium text-warning" : "text-muted-foreground",
-            )}
-          >
-            {season.overdueDays > 0
-              ? `${plural(season.overdueDays, "day")} past the planned end`
-              : left === 0
-                ? "Planned to end today"
-                : `${plural(left, "day")} left`}
-          </span>
-        </div>
-        <div
-          className="h-2 overflow-hidden rounded-full bg-muted"
-          role="progressbar"
-          aria-label="Season progress"
-          aria-valuemin={0}
-          aria-valuemax={season.plannedDays}
-          aria-valuenow={Math.min(season.days, season.plannedDays)}
-        >
-          <div
-            className={cn(
-              "h-full rounded-full transition-[width]",
-              tone === "danger" ? "bg-destructive" : tone === "warning" ? "bg-warning" : "bg-success",
-            )}
-            style={{ width: `${progress}%` }}
-          />
-        </div>
-      </div>
+      {done ? (
+        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {done.map((item) => (
+            <div key={item.label} className="rounded-lg bg-muted/40 px-3 py-2">
+              <dt className="text-xs text-muted-foreground">{item.label}</dt>
+              <dd className="text-base font-semibold tabular-nums">{n(item.value)} pcs</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
       {season.notes ? <p className="text-[13px] text-muted-foreground">{season.notes}</p> : null}
     </section>
   );
 }
 
 /** One ended season, as a folder: opening it shows the whole app for that season, read-only. */
-function SeasonFolder({ season }: { season: Season }) {
-  const Icon = KIND[season.kind].icon;
-
+function SeasonFolder({ season, onReopen }: { season: Season; onReopen?: () => void }) {
   return (
-    <li>
+    <li className="grid gap-2">
       <Link
         href={`/dashboard?season=${seasonSlug(season)}`}
         aria-label={`Open ${season.name}`}
         className="grid h-full gap-3 rounded-xl border bg-card p-4 shadow-xs transition-colors outline-none hover:border-foreground/20 hover:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/50"
       >
-      <div className="flex items-start gap-3">
-        <span className="relative grid size-11 shrink-0 place-items-center rounded-lg bg-warning-soft text-warning">
-          <Folder className="size-6" aria-hidden />
-          <Icon className="absolute -right-1 -bottom-1 size-4 rounded-full bg-card p-0.5 text-muted-foreground" aria-hidden />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-semibold">{season.name}</p>
-          <p className="text-xs text-muted-foreground">
-            {formatDate(season.startDate)} – {formatDate(season.endDate!)}
-          </p>
+        <div className="flex items-start gap-3">
+          <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-warning-soft text-warning">
+            <Folder className="size-6" aria-hidden />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-semibold">{season.name}</p>
+            <p className="text-xs text-muted-foreground">
+              {formatDate(season.startDate)} – {formatDate(season.endDate!)}
+            </p>
+          </div>
+          <StatusChip tone="neutral">
+            <Lock className="mr-1 inline size-3" aria-hidden />
+            Closed
+          </StatusChip>
         </div>
-        <StatusChip tone="neutral">
-          <Lock className="mr-1 inline size-3" aria-hidden />
-          Closed
-        </StatusChip>
-      </div>
-      <p className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-        <span>
-          {plural(season.days, "day")} · ended by {season.closedBy}
-        </span>
-        <span className="font-medium text-link">Open →</span>
-      </p>
+        <p className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span>
+            {plural(season.days, "day")} · ended by {season.closedBy}
+          </span>
+          <span className="font-medium text-link">Open →</span>
+        </p>
       </Link>
+      {onReopen ? (
+        <Button variant="outline" size="sm" onClick={onReopen} aria-label={`Reopen ${season.name}`}>
+          <RotateCcw aria-hidden />
+          Reopen this season
+        </Button>
+      ) : null}
     </li>
   );
 }
 
-/** The seasons: the open one with its progress, and every ended one, kept for good. */
+/** The seasons: the open one, and every ended one, kept for good. */
 export function SeasonsPage() {
   const { data: user } = useCurrentUser();
   const seasons = useSeasons();
-  const [dialog, setDialog] = useState<"start" | "edit" | "end" | null>(null);
+  const [dialog, setDialog] = useState<"start" | "edit" | "end" | "reopen" | null>(null);
   const canManage = hasPermission(user, "seasons.manage");
   const data = seasons.data;
   const current = data?.current ?? null;
   const past = data?.seasons.filter((season) => season.status === "CLOSED") ?? [];
+  // Only the season that ended last can be reopened, and only while no other is open.
+  const latest = current ? null : ([...past].sort((a, b) => b.startDate.localeCompare(a.startDate))[0] ?? null);
+  const canReopen = hasPermission(user, "seasons.reopen") && latest !== null;
   const close = (open: boolean) => (open ? undefined : setDialog(null));
 
   return (
@@ -692,7 +663,11 @@ export function SeasonsPage() {
               ) : (
                 <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                   {past.map((season) => (
-                    <SeasonFolder key={season.id} season={season} />
+                    <SeasonFolder
+                      key={season.id}
+                      season={season}
+                      onReopen={canReopen && season.id === latest?.id ? () => setDialog("reopen") : undefined}
+                    />
                   ))}
                 </ul>
               )}
@@ -703,6 +678,7 @@ export function SeasonsPage() {
         {dialog === "start" && data && canManage ? <StartDialog data={data} onOpenChange={close} /> : null}
         {dialog === "edit" && current ? <EditDialog season={current} onOpenChange={close} /> : null}
         {dialog === "end" && current ? <EndDialog season={current} onOpenChange={close} /> : null}
+        {dialog === "reopen" && latest ? <ReopenDialog season={latest} onOpenChange={close} /> : null}
       </Page>
     </RequirePermission>
   );

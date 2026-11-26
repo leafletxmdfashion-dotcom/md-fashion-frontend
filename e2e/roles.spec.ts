@@ -65,7 +65,7 @@ test("an owner creates a custom role, invites staff with it, and they see only w
 
   const sidebar = keeper.locator("[data-sidebar=sidebar]").first();
   await expect(sidebar.getByRole("link", { name: "Purchase / Inward" })).toBeVisible();
-  await expect(sidebar.getByRole("link", { name: "Cutting" })).toHaveCount(0);
+  await expect(sidebar.getByRole("link", { name: "Cutting", exact: true })).toHaveCount(0);
   await expect(sidebar.getByRole("link", { name: "Stitching" })).toHaveCount(0);
 
   await keeper.goto("/fabric/purchases");

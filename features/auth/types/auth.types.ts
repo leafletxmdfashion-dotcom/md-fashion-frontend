@@ -28,6 +28,7 @@ export type Permission =
   | "costing.manage"
   | "seasons.view"
   | "seasons.manage"
+  | "seasons.reopen"
   | "rates.manage"
   | "reports.view"
   | "settings.manage"

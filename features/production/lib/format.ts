@@ -114,6 +114,7 @@ export const PAY_MODE_LABEL: Record<PayMode, string> = {
   PER_KG: "Per kg cut",
   FIXED_JOB: "Fixed per job",
   SALARY: "Daily / salary",
+  SEASONAL: "By the season",
 };
 
 /** Unit the pay rate is quoted in, e.g. "Rs 2.50 / piece". */
@@ -123,6 +124,7 @@ export const PAY_UNIT: Record<PayMode, string | null> = {
   PER_KG: "kg",
   FIXED_JOB: "job",
   SALARY: null,
+  SEASONAL: null,
 };
 
 export const STATE_LABEL: Record<CuttingState, string> = {
