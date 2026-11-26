@@ -147,4 +147,14 @@ test("seasons: start, end and start again; a past season opens read-only and lis
   await expect(page.getByText("Viewing Winter 2081").filter({ visible: true })).toBeVisible();
   await page.getByRole("button", { name: "Back to Summer 2082" }).click();
   await expect(page.getByText("Viewing Winter 2081").filter({ visible: true })).toHaveCount(0);
+
+  // 8 · Its summary: grouped under the year it started, with the figures it closed with.
+  await page.goto("/seasons");
+  await expect(page.getByRole("heading", { name: "2025", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open Winter 2081" })).toContainText("Cut");
+  await page.getByRole("button", { name: "Season summary" }).click();
+  await expect(page.getByRole("heading", { name: "Winter 2081", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Handed on to the next season" })).toBeVisible();
+  await expect(page.getByText("Fabric in store")).toBeVisible();
+  await expect(page.getByText("No lot was worked this season.")).toBeVisible();
 });

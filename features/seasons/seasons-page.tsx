@@ -4,12 +4,14 @@ import {
   AlertTriangle,
   CalendarClock,
   CalendarPlus,
+  ChartNoAxesColumn,
   Folder,
   Loader2,
   Lock,
   Pencil,
   RotateCcw,
   Scissors,
+  Search,
   Square,
 } from "lucide-react";
 import Link from "next/link";
@@ -32,6 +34,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { RequirePermission } from "@/features/auth/components/require-permission";
@@ -250,7 +253,7 @@ function CarryForward({ figures }: { figures: SeasonFigures }) {
     { label: "Fabric in store", value: n(figures.fabricLeft) },
     { label: "Pieces in godown", value: n(figures.godownLeft) },
     { label: "Lots still open", value: n(figures.openLots) },
-    { label: "Owed to people", value: formatMoney(figures.payable) },
+    ...(figures.payable === null ? [] : [{ label: "Owed to people", value: formatMoney(figures.payable) }]),
   ];
 
   return (
@@ -333,10 +336,12 @@ function EndDialog({ season, onOpenChange }: { season: Season; onOpenChange: (op
                               No rate for {person.missingRates.join(", ")}
                             </span>
                           ) : (
-                            <>
-                              {formatMoney(Number(person.earned))}
-                              {person.pending > 0 ? ` · ${plural(person.pending, "piece")} not stitched yet` : ""}
-                            </>
+                            [
+                              person.earned === null ? null : formatMoney(Number(person.earned)),
+                              person.pending > 0 ? `${plural(person.pending, "piece")} not stitched yet` : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ") || "Ready"
                           )}
                         </span>
                       </li>
@@ -508,6 +513,10 @@ function CurrentSeason({
           </p>
         </div>
         <div className="flex basis-full flex-wrap gap-2 sm:basis-auto">
+          <Button variant="outline" render={<Link href={`/seasons/${season.id}`} />} nativeButton={false}>
+            <ChartNoAxesColumn aria-hidden />
+            Summary
+          </Button>
           <Button variant="outline" render={<Link href="/karigar/cutting-pay" />} nativeButton={false}>
             <Scissors aria-hidden />
             Cutting pay
@@ -566,13 +575,33 @@ function SeasonFolder({ season, onReopen }: { season: Season; onReopen?: () => v
             Closed
           </StatusChip>
         </div>
+        {season.figures ? (
+          <dl className="grid grid-cols-3 gap-2 text-xs">
+            {[
+              { label: "Cut", value: n(season.figures.cut) },
+              { label: "Packed", value: n(season.figures.packed) },
+              season.figures.cost === null
+                ? { label: "Dispatched", value: n(season.figures.dispatched) }
+                : { label: "Cost", value: formatMoney(season.figures.cost) },
+            ].map((item) => (
+              <div key={item.label} className="min-w-0 rounded-md bg-muted/40 px-2 py-1.5">
+                <dt className="text-muted-foreground">{item.label}</dt>
+                <dd className="truncate font-semibold tabular-nums">{item.value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
         <p className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
           <span>
             {plural(season.days, "day")} · ended by {season.closedBy}
           </span>
-          <span className="font-medium text-link">Open →</span>
+          <span className="font-medium text-link">Open in app →</span>
         </p>
       </Link>
+      <Button variant="outline" size="sm" render={<Link href={`/seasons/${season.id}`} />} nativeButton={false}>
+        <ChartNoAxesColumn aria-hidden />
+        Season summary
+      </Button>
       {onReopen ? (
         <Button variant="outline" size="sm" onClick={onReopen} aria-label={`Reopen ${season.name}`}>
           <RotateCcw aria-hidden />
@@ -588,6 +617,7 @@ export function SeasonsPage() {
   const { data: user } = useCurrentUser();
   const seasons = useSeasons();
   const [dialog, setDialog] = useState<"start" | "edit" | "end" | "reopen" | null>(null);
+  const [search, setSearch] = useState("");
   const canManage = hasPermission(user, "seasons.manage");
   const data = seasons.data;
   const current = data?.current ?? null;
@@ -596,6 +626,14 @@ export function SeasonsPage() {
   const latest = current ? null : ([...past].sort((a, b) => b.startDate.localeCompare(a.startDate))[0] ?? null);
   const canReopen = hasPermission(user, "seasons.reopen") && latest !== null;
   const close = (open: boolean) => (open ? undefined : setDialog(null));
+  const term = search.trim().toLowerCase();
+  // Ended seasons by the year they started, newest first.
+  const years = Object.entries(
+    Object.groupBy(
+      past.filter((season) => !term || season.name.toLowerCase().includes(term)),
+      (season) => season.startDate.slice(0, 4),
+    ),
+  ).sort(([a], [b]) => b.localeCompare(a));
 
   return (
     <RequirePermission permission="seasons.view" title="Seasons">
@@ -648,28 +686,53 @@ export function SeasonsPage() {
             )}
 
             <section aria-labelledby="past-seasons" className="grid gap-3">
-              <div>
-                <h2 id="past-seasons" className="text-[15px] font-semibold">
-                  Past seasons
-                </h2>
-                <p className="text-xs text-muted-foreground">
-                  Ended seasons are kept for good, read-only, with everything posted in them.
-                </p>
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h2 id="past-seasons" className="text-[15px] font-semibold">
+                    Past seasons
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    Ended seasons are kept for good, read-only, with everything posted in them.
+                  </p>
+                </div>
+                {past.length > 3 ? (
+                  <InputGroup className="w-full sm:w-64">
+                    <InputGroupAddon>
+                      <Search aria-hidden />
+                    </InputGroupAddon>
+                    <InputGroupInput
+                      type="search"
+                      aria-label="Search seasons"
+                      placeholder="Search seasons"
+                      value={search}
+                      onChange={(event) => setSearch(event.target.value)}
+                    />
+                  </InputGroup>
+                ) : null}
               </div>
               {past.length === 0 ? (
                 <p className="rounded-xl border border-dashed px-4 py-6 text-center text-[13px] text-muted-foreground">
                   Your ended seasons will appear here.
                 </p>
+              ) : years.length === 0 ? (
+                <p className="rounded-xl border border-dashed px-4 py-6 text-center text-[13px] text-muted-foreground">
+                  No season matches “{search.trim()}”.
+                </p>
               ) : (
-                <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                  {past.map((season) => (
-                    <SeasonFolder
-                      key={season.id}
-                      season={season}
-                      onReopen={canReopen && season.id === latest?.id ? () => setDialog("reopen") : undefined}
-                    />
-                  ))}
-                </ul>
+                years.map(([year, list]) => (
+                  <div key={year} className="grid gap-2">
+                    <h3 className="text-xs font-semibold tracking-wide text-muted-foreground">{year}</h3>
+                    <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                      {(list ?? []).map((season) => (
+                        <SeasonFolder
+                          key={season.id}
+                          season={season}
+                          onReopen={canReopen && season.id === latest?.id ? () => setDialog("reopen") : undefined}
+                        />
+                      ))}
+                    </ul>
+                  </div>
+                ))
               )}
             </section>
           </div>

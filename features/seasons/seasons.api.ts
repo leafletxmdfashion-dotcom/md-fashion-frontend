@@ -21,6 +21,8 @@ export interface Season {
   startedAt: string;
   closedBy: string | null;
   closedAt: string | null;
+  /** What it closed with (saved when it ended); null while open. */
+  figures: SeasonFigures | null;
 }
 
 export interface SeasonList {
@@ -53,15 +55,17 @@ export interface SeasonFigures {
   dispatched: number;
   godownLeft: number;
   openLots: number;
-  cost: number;
-  cuttingPay: number;
-  payable: number;
+  /** Null without See prices & costs. */
+  cost: number | null;
+  /** Null without payments.view, as is payable. */
+  cuttingPay: number | null;
+  payable: number | null;
 }
 
 export interface CloseCheck {
   /** Open work that stops the season ending now. */
   blockers: string[];
-  cuttingPay: { karigarId: string; name: string; earned: string; pending: number; missingRates: string[] }[];
+  cuttingPay: { karigarId: string; name: string; earned: string | null; pending: number; missingRates: string[] }[];
   figures: SeasonFigures;
 }
 
@@ -115,6 +119,25 @@ export interface SeasonRate {
   rate: string | null;
 }
 
+export interface SeasonSummary {
+  season: Season;
+  figures: SeasonFigures;
+  lots: {
+    lotId: string;
+    lotNumber: string;
+    item: string;
+    status: string;
+    productionDate: string;
+    cut: number;
+    stitched: number;
+    packed: number;
+    /** Started before this season. */
+    carriedIn: boolean;
+    /** Still open after this season ended. */
+    carriesOn: boolean;
+  }[];
+}
+
 const KEY = ["seasons"] as const;
 
 export const useSeasons = (enabled = true) =>
@@ -129,6 +152,13 @@ export const useCloseCheck = (id: string | null) =>
   useQuery({
     queryKey: [...KEY, id, "close-check"],
     queryFn: ({ signal }) => unwrap(api.get<ApiSuccess<CloseCheck>>(`/seasons/${id}/close-check`, { signal })),
+    enabled: Boolean(id),
+  });
+
+export const useSeasonSummary = (id: string | null) =>
+  useQuery({
+    queryKey: [...KEY, id, "summary"],
+    queryFn: ({ signal }) => unwrap(api.get<ApiSuccess<SeasonSummary>>(`/seasons/${id}/summary`, { signal })),
     enabled: Boolean(id),
   });
 
