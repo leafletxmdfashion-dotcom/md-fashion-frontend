@@ -1,6 +1,6 @@
 "use client";
 
-import { BadgeIndianRupee, Layers, Plus, RotateCcw, Shirt, UsersRound } from "lucide-react";
+import { BadgeIndianRupee, Layers, Plus, Recycle, RotateCcw, Shirt, UsersRound } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -11,11 +11,13 @@ import { StatusChip } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RequirePermission } from "@/features/auth/components/require-permission";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate } from "@/features/fabric/lib/format";
 import { moneyText } from "@/features/production/lib/format";
+import { useUrlFilters } from "@/hooks/use-url-filters";
 import { cn } from "@/lib/utils";
 
 import { useIssues, useLotBalance, useRework, useTeams } from "../hooks/use-stitching";
@@ -23,6 +25,8 @@ import { issueNumber } from "../lib/format";
 import type { IssueListItem } from "../types/stitching.types";
 import { IssueDialog } from "./issue-dialog";
 import { IssueSheet } from "./issue-sheet";
+import { WastageDialog } from "./wastage-dialog";
+import { WastageEntryDialog, WastageTab } from "./wastage-tab";
 
 const COLUMNS: DataColumn<IssueListItem>[] = [
   {
@@ -195,7 +199,16 @@ function LotBalancePanel({ lotId, onClear }: { lotId: string; onClear: () => voi
   );
 }
 
-export function StitchingPage() {
+/** Issues to Jogadi teams, with what is with them and what came back. */
+function IssuesView({
+  issuing,
+  onIssuingChange,
+  onOpen,
+}: {
+  issuing: number;
+  onIssuingChange: (key: number) => void;
+  onOpen: (issueId: string) => void;
+}) {
   const { data: user } = useCurrentUser();
   const table = useDataTableState(COLUMNS, ["team", "lotId", "ratePending"]);
   const { team, lotId, ...columnParams } = table.params;
@@ -203,8 +216,6 @@ export function StitchingPage() {
   const issues = useIssues({ ...params, page: table.page, pageSize: table.pageSize });
   const teams = useTeams({ kind: "JOGADI" });
   const rework = useRework({ page: 1, pageSize: 1 });
-  const [selected, setSelected] = useState<string | null>(null);
-  const [issuing, setIssuing] = useState(0);
   const canIssue = hasPermission(user, "stitching.issue");
 
   const data = issues.data;
@@ -218,152 +229,216 @@ export function StitchingPage() {
   const pickedTeam = teams.data?.find((item) => item.id === team);
 
   return (
+    <>
+      <div className="grid gap-4">
+        {!data ? (
+          issues.isError ? null : (
+            <div className="grid gap-3 sm:grid-cols-3" aria-hidden>
+              {Array.from({ length: 3 }, (_, index) => (
+                <StatCardSkeleton key={index} />
+              ))}
+            </div>
+          )
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-3">
+            <StatCard
+              label="With teams"
+              icon={Shirt}
+              value={data.summary.wip.toLocaleString("en-IN")}
+              context={`pieces in ${data.summary.open} open issue${data.summary.open === 1 ? "" : "s"}`}
+              onClick={() => table.setFilters({ status: "open" })}
+            />
+            <StatCard
+              label="Rework pending"
+              icon={RotateCcw}
+              value={(rework.data?.pending ?? 0).toLocaleString("en-IN")}
+              tone={(rework.data?.pending ?? 0) > 0 ? "warning" : "default"}
+              context="pieces to fix"
+              href="/rework"
+            />
+            <StatCard
+              label="Jogadi teams"
+              icon={UsersRound}
+              value={String(teams.data?.filter((item) => item.active).length ?? 0)}
+              context="active"
+              href="/teams?kind=JOGADI"
+            />
+          </div>
+        )}
+
+        {lotId ? <LotBalancePanel lotId={lotId} onClear={() => table.setFilters({ lotId: "" })} /> : null}
+
+        <DataTable
+          id="stitching-issues"
+          columns={COLUMNS}
+          rows={data?.issues}
+          rowId={(issue) => issue.id}
+          total={data?.total}
+          state={table}
+          isFetching={issues.isFetching}
+          isPlaceholderData={issues.isPlaceholderData}
+          error={issues.error}
+          onRetry={() => void issues.refetch()}
+          searchLabel="Search stitching issues"
+          searchPlaceholder="Search lot, team, work, SI-no…"
+          isEmpty={Object.keys(table.params).length === 0}
+          empty={{
+            icon: Layers,
+            title: "Nothing issued for stitching yet",
+            description: canIssue
+              ? "Issue finalized cut pieces to a Jogadi team. Create teams first in Jogadi Teams."
+              : "Issues to Jogadi teams appear here.",
+          }}
+          toolbarStart={
+            <Select
+              items={teamItems}
+              value={team ?? ""}
+              onValueChange={(value) => table.setFilters({ team: value ?? "" })}
+            >
+              <SelectTrigger className="w-full sm:w-48" aria-label="Filter by team">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {teamItems.map((item) => (
+                  <SelectItem key={item.value || "all"} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          }
+          extraFilters={[
+            ...(team
+              ? [
+                  {
+                    label: "Team",
+                    value: pickedTeam?.name ?? "Selected team",
+                    onClear: () => table.setFilters({ team: "" }),
+                  },
+                ]
+              : []),
+            ...(lotId ? [{ label: "Lot", value: "Selected lot", onClear: () => table.setFilters({ lotId: "" }) }] : []),
+            ...(ratePendingOnly
+              ? [{ label: "Rate", value: "Pending", onClear: () => table.setFilters({ ratePending: "" }) }]
+              : []),
+          ]}
+          toolbarEnd={
+            data && (data.summary.ratePending > 0 || ratePendingOnly) ? (
+              <Button
+                variant={ratePendingOnly ? "secondary" : "outline"}
+                aria-pressed={ratePendingOnly}
+                onClick={() => table.setFilters({ ratePending: ratePendingOnly ? "" : "1" })}
+              >
+                <BadgeIndianRupee aria-hidden />
+                Rate pending
+                <span className="rounded-full bg-warning-soft px-1.5 text-xs text-warning tabular-nums">
+                  {data.summary.ratePending}
+                </span>
+              </Button>
+            ) : null
+          }
+          exportPath="/stitching/issues/export"
+          exportParams={params}
+          onRowClick={(issue) => onOpen(issue.id)}
+          rowActions={(issue) => (
+            <>
+              <DropdownMenuItem onClick={() => onOpen(issue.id)}>View and receive</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => table.setFilters({ lotId: issue.lot.id })}>
+                Show where {issue.lot.lotNumber}&apos;s pieces are
+              </DropdownMenuItem>
+              <DropdownMenuItem render={<Link href={`/rework?q=${encodeURIComponent(issue.lot.lotNumber)}`} />}>
+                Rework of {issue.lot.lotNumber}
+              </DropdownMenuItem>
+            </>
+          )}
+        />
+      </div>
+
+      {issuing ? (
+        <IssueDialog
+          key={issuing}
+          defaultLotId={lotId}
+          defaultTeamId={team}
+          onOpenChange={(open) => (open ? undefined : onIssuingChange(0))}
+          onIssued={onOpen}
+        />
+      ) : null}
+    </>
+  );
+}
+
+const TABS = ["issues", "wastage"] as const;
+
+export function StitchingPage() {
+  const { data: user } = useCurrentUser();
+  const { filters, resetTo: setFilters } = useUrlFilters(["tab"]);
+  const tab = (TABS as readonly string[]).includes(filters.tab ?? "") ? filters.tab! : "issues";
+  const [selected, setSelected] = useState<string | null>(null);
+  const [issuing, setIssuing] = useState(0);
+  const [making, setMaking] = useState(0);
+  const [entry, setEntry] = useState<string | null>(null);
+  const canIssue = hasPermission(user, "stitching.issue");
+
+  return (
     <RequirePermission permission="stitching.view" title="Stitching">
       <Page
         title="Stitching"
-        description="Cut pieces issued to Jogadi teams, and what came back: Good, Rework and Reject."
+        description="Cut pieces issued to Jogadi teams, and what came back: Good, Rework and Reject. Items made from cutting wastage start here too."
         actions={
           canIssue ? (
-            <Button onClick={() => setIssuing(Date.now())}>
-              <Plus aria-hidden />
-              Issue to Jogadi
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => setMaking(Date.now())}>
+                <Recycle aria-hidden />
+                Make from wastage
+              </Button>
+              <Button onClick={() => setIssuing(Date.now())}>
+                <Plus aria-hidden />
+                Issue to Jogadi
+              </Button>
+            </div>
           ) : null
         }
       >
         <div className="grid gap-4">
-          {!data ? (
-            issues.isError ? null : (
-              <div className="grid gap-3 sm:grid-cols-3" aria-hidden>
-                {Array.from({ length: 3 }, (_, index) => (
-                  <StatCardSkeleton key={index} />
-                ))}
-              </div>
-            )
+          <Tabs value={tab} onValueChange={(value) => setFilters({ tab: value === "issues" ? "" : String(value) })}>
+            <TabsList>
+              <TabsTrigger value="issues">Issues</TabsTrigger>
+              <TabsTrigger value="wastage">Made from wastage</TabsTrigger>
+            </TabsList>
+          </Tabs>
+
+          {tab === "wastage" ? (
+            <WastageTab canMake={canIssue} onMake={() => setMaking(Date.now())} onOpen={setEntry} />
           ) : (
-            <div className="grid gap-3 sm:grid-cols-3">
-              <StatCard
-                label="With teams"
-                icon={Shirt}
-                value={data.summary.wip.toLocaleString("en-IN")}
-                context={`pieces in ${data.summary.open} open issue${data.summary.open === 1 ? "" : "s"}`}
-                onClick={() => table.setFilters({ status: "open" })}
-              />
-              <StatCard
-                label="Rework pending"
-                icon={RotateCcw}
-                value={(rework.data?.pending ?? 0).toLocaleString("en-IN")}
-                tone={(rework.data?.pending ?? 0) > 0 ? "warning" : "default"}
-                context="pieces to fix"
-                href="/rework"
-              />
-              <StatCard
-                label="Jogadi teams"
-                icon={UsersRound}
-                value={String(teams.data?.filter((item) => item.active).length ?? 0)}
-                context="active"
-                href="/teams?kind=JOGADI"
-              />
-            </div>
+            <IssuesView issuing={issuing} onIssuingChange={setIssuing} onOpen={setSelected} />
           )}
-
-          {lotId ? <LotBalancePanel lotId={lotId} onClear={() => table.setFilters({ lotId: "" })} /> : null}
-
-          <DataTable
-            id="stitching-issues"
-            columns={COLUMNS}
-            rows={data?.issues}
-            rowId={(issue) => issue.id}
-            total={data?.total}
-            state={table}
-            isFetching={issues.isFetching}
-            isPlaceholderData={issues.isPlaceholderData}
-            error={issues.error}
-            onRetry={() => void issues.refetch()}
-            searchLabel="Search stitching issues"
-            searchPlaceholder="Search lot, team, work, SI-no…"
-            isEmpty={Object.keys(table.params).length === 0}
-            empty={{
-              icon: Layers,
-              title: "Nothing issued for stitching yet",
-              description: canIssue
-                ? "Issue finalized cut pieces to a Jogadi team. Create teams first in Jogadi Teams."
-                : "Issues to Jogadi teams appear here.",
-            }}
-            toolbarStart={
-              <Select
-                items={teamItems}
-                value={team ?? ""}
-                onValueChange={(value) => table.setFilters({ team: value ?? "" })}
-              >
-                <SelectTrigger className="w-full sm:w-48" aria-label="Filter by team">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {teamItems.map((item) => (
-                    <SelectItem key={item.value || "all"} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            }
-            extraFilters={[
-              ...(team
-                ? [
-                    {
-                      label: "Team",
-                      value: pickedTeam?.name ?? "Selected team",
-                      onClear: () => table.setFilters({ team: "" }),
-                    },
-                  ]
-                : []),
-              ...(lotId
-                ? [{ label: "Lot", value: "Selected lot", onClear: () => table.setFilters({ lotId: "" }) }]
-                : []),
-              ...(ratePendingOnly
-                ? [{ label: "Rate", value: "Pending", onClear: () => table.setFilters({ ratePending: "" }) }]
-                : []),
-            ]}
-            toolbarEnd={
-              data && (data.summary.ratePending > 0 || ratePendingOnly) ? (
-                <Button
-                  variant={ratePendingOnly ? "secondary" : "outline"}
-                  aria-pressed={ratePendingOnly}
-                  onClick={() => table.setFilters({ ratePending: ratePendingOnly ? "" : "1" })}
-                >
-                  <BadgeIndianRupee aria-hidden />
-                  Rate pending
-                  <span className="rounded-full bg-warning-soft px-1.5 text-xs text-warning tabular-nums">
-                    {data.summary.ratePending}
-                  </span>
-                </Button>
-              ) : null
-            }
-            exportPath="/stitching/issues/export"
-            exportParams={params}
-            onRowClick={(issue) => setSelected(issue.id)}
-            rowActions={(issue) => (
-              <>
-                <DropdownMenuItem onClick={() => setSelected(issue.id)}>View and receive</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => table.setFilters({ lotId: issue.lot.id })}>
-                  Show where {issue.lot.lotNumber}&apos;s pieces are
-                </DropdownMenuItem>
-                <DropdownMenuItem render={<Link href={`/rework?q=${encodeURIComponent(issue.lot.lotNumber)}`} />}>
-                  Rework of {issue.lot.lotNumber}
-                </DropdownMenuItem>
-              </>
-            )}
-          />
         </div>
 
-        {issuing ? (
+        {tab === "wastage" && issuing ? (
           <IssueDialog
             key={issuing}
-            defaultLotId={lotId}
-            defaultTeamId={team}
             onOpenChange={(open) => (open ? undefined : setIssuing(0))}
             onIssued={setSelected}
+          />
+        ) : null}
+        {making ? (
+          <WastageDialog
+            key={making}
+            onOpenChange={(open) => (open ? undefined : setMaking(0))}
+            onMade={(id) => {
+              setFilters({ tab: "wastage" });
+              setEntry(id);
+            }}
+          />
+        ) : null}
+        {entry ? (
+          <WastageEntryDialog
+            id={entry}
+            onOpenChange={(open) => (open ? undefined : setEntry(null))}
+            onOpenIssue={(issueId) => {
+              setEntry(null);
+              setSelected(issueId);
+            }}
           />
         ) : null}
         <IssueSheet issueId={selected} onOpenChange={(open) => (open ? undefined : setSelected(null))} />

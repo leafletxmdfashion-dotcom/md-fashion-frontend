@@ -238,12 +238,84 @@ test("one lot divided between two Jogadi teams in a single issue", async ({ page
   await expect(form.getByLabel("Gita Jogadi, Size S")).toHaveValue("");
   await form.getByRole("button", { name: "Divide all equally" }).click();
   await form.getByRole("button", { name: "Issue divided" }).click();
-  await expect(
-    page.getByText(/40 pcs divided 2 ways: SI-\d{4} Gita Jogadi, SI-\d{4} Hira Jogadi/),
-  ).toBeVisible();
+  await expect(page.getByText(/40 pcs divided 2 ways: SI-\d{4} Gita Jogadi, SI-\d{4} Hira Jogadi/)).toBeVisible();
 
   const rows = page.getByRole("row").filter({ hasText: "DIV-LOT" });
   await expect(rows).toHaveCount(2);
   await expect(rows.filter({ hasText: "Gita Jogadi" })).toContainText("20");
   await expect(rows.filter({ hasText: "Hira Jogadi" })).toContainText("20");
+});
+
+test("items made from wastage: listed item by item, each a lot issued to a karigar, and reversed", async ({ page }) => {
+  await page.goto("/login");
+  await login(page, "owner@garment.test");
+  await expect(page).toHaveURL(/\/dashboard$/);
+
+  await page.evaluate(async () => {
+    const csrf = ((await (await fetch("/api/v1/auth/csrf")).json()) as { data: { csrfToken: string } }).data.csrfToken;
+    const res = await fetch("/api/v1/karigars", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+      body: JSON.stringify({ name: "Wafa Tailor", category: "KARIGAR", payMode: "PER_PIECE", payRate: 0 }),
+    });
+    if (!res.ok) throw new Error(`karigar: ${res.status} ${await res.text()}`);
+  });
+
+  await page.goto("/stitching?tab=wastage");
+  // Wastage is not weighed: no fabric or kilograms anywhere on the tab.
+  await expect(page.getByRole("region", { name: "Wastage from cutting" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Make from wastage" }).first().click();
+  const form = page.getByRole("dialog", { name: "Make from wastage" });
+  await expect(form).not.toContainText(/fabric|kg/i);
+
+  const item = async (card: number, name: string) => {
+    await form.locator('[id^="wastage-item-"]').nth(card).click();
+    await page.getByLabel("Search items", { exact: true }).fill(name);
+    await page.getByLabel("Search items", { exact: true }).press("Enter");
+  };
+
+  // Item 1: chosen once, its sizes under it; Enter on the last pieces box adds the next size.
+  await item(0, "Rib Baby Set");
+  await form.getByLabel("Size, item 1 row 1", { exact: true }).fill("20");
+  await form.getByLabel("Pieces, item 1 row 1", { exact: true }).fill("6");
+  await form.getByLabel("Size, item 1 row 2", { exact: true }).fill("22");
+  await form.getByLabel("Pieces, item 1 row 2", { exact: true }).fill("4");
+  await form.getByLabel("Pieces, item 1 row 2", { exact: true }).press("Enter");
+  await expect(form.getByLabel("Size, item 1 row 3", { exact: true })).toBeFocused();
+  await expect(form.getByRole("listitem").filter({ hasText: "10 pcs" }).first()).toBeVisible();
+
+  // Item 2 in its own card.
+  await form.getByRole("button", { name: "Add another item" }).click();
+  await item(1, "Rib Kattu");
+  await form.getByLabel("Size, item 2 row 1", { exact: true }).fill("M");
+  await form.getByLabel("Pieces, item 2 row 1", { exact: true }).fill("3");
+  await expect(form).toContainText("13 pcs of 2 items to make");
+
+  await form.locator("#wastage-team").click();
+  await page.getByRole("radio", { name: /^Karigars/ }).click();
+  await page.getByRole("option", { name: /Wafa Tailor/ }).click();
+  await form.getByRole("button", { name: "Make items" }).click();
+  await expect(page.getByText(/13 pcs of 2 items made \(W-\d{4}, W-\d{4}\), issued to Wafa Tailor/)).toBeVisible();
+
+  const entry = page.getByRole("dialog", { name: /WU-\d{4} · Rib Baby Set/ });
+  await expect(entry).toContainText("0 · 0 · 0 of 10");
+  const lotNumber = /lot (W-\d{4})/.exec((await entry.textContent()) ?? "")![1]!;
+
+  await entry.getByRole("button", { name: "Close" }).last().click();
+  await expect(page.getByRole("row", { name: /Rib Kattu/ })).toContainText("3 pcs");
+  await expect(page.getByText("13 pcs of 2 items made from wastage")).toBeVisible();
+
+  // Reverse one: its lot is cancelled and its issue undone.
+  await page.getByRole("row", { name: new RegExp(lotNumber) }).click();
+  await entry.getByRole("button", { name: "Reverse…" }).click();
+  await entry.getByLabel("Why reverse?").fill("Wrong item chosen");
+  await entry.getByRole("button", { name: /^Reverse WU-/ }).click();
+  await expect(page.getByText(/reversed\. Its lot is cancelled and the issue undone\./)).toBeVisible();
+  await expect(entry).toContainText("Reversed");
+  await entry.getByRole("button", { name: "Close" }).last().click();
+
+  await page.getByRole("tab", { name: "Issues" }).click();
+  await page.getByLabel("Search stitching issues").fill(lotNumber);
+  await expect(page.getByRole("row", { name: new RegExp(lotNumber) })).toContainText("Reversed");
 });

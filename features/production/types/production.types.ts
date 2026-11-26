@@ -230,13 +230,16 @@ export interface LotDetail {
   targetQuantity: number | null;
   notes: string | null;
   article: { id: string; code: string; name: string };
+  /** Null for a lot made from wastage. */
   fabric: {
     id: string;
     code: string;
     name: string;
     unit: string;
     balanceKg: string;
-  };
+  } | null;
+  /** CUTTING, or WASTAGE for a lot made from wastage. */
+  source: "CUTTING" | "WASTAGE";
   createdBy: string | null;
   createdAt: string;
   batches: BatchListItem[];
