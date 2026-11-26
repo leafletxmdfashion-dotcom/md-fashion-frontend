@@ -8,7 +8,7 @@ export const instant = false;
 
 export const metadata: Metadata = { title: "Costing" };
 
-// The picked lot, search and status live in the query string, hence the Suspense boundary.
+// Search, filters, sort and page live in the query string, hence the Suspense boundary.
 export default function Page() {
   return (
     <Suspense>

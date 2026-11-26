@@ -14,14 +14,36 @@ export const MANUAL_COST_KINDS: { value: ManualCostKind; label: string; hint: st
   { value: "OTHER_DIRECT", label: "Other direct", hint: "Any other cost of making this lot" },
 ];
 
+export type LotStatus = "DRAFT" | "ACTIVE" | "COMPLETED" | "CANCELLED";
+
+export type CostGroupKey =
+  | "FABRIC"
+  | "CUTTING"
+  | "STITCHING"
+  | "PACKING"
+  | "ACCESSORIES"
+  | "PROCESSING"
+  | "OTHER_DIRECT";
+
+export interface CostGroup {
+  key: CostGroupKey;
+  label: string;
+  amount: string;
+}
+
 export interface LotCostSummary {
   id: string;
   lotNumber: string;
   article: { code: string; name: string };
-  fabricName: string;
-  status: "DRAFT" | "ACTIVE" | "COMPLETED" | "CANCELLED";
+  /** Null for a lot made from wastage. */
+  fabricName: string | null;
+  source: "CUTTING" | "WASTAGE";
+  productionDate: string;
+  status: LotStatus;
   total: string;
-  groups: { key: string; label: string; amount: string }[];
+  groups: CostGroup[];
+  /** Fabric, labour (cutting + stitching + packing) and costs added by hand. */
+  split: { fabric: string; labour: string; other: string };
   pieces: { cut: number; good: number; packed: number };
   /** Null while nothing is packed. */
   perPiece: string | null;
@@ -32,6 +54,7 @@ export interface LotCostSummary {
 export interface CostLine {
   id: string;
   kind: string;
+  group: CostGroupKey | null;
   label: string;
   date: string;
   description: string;
@@ -45,9 +68,17 @@ export interface CostLine {
   createdAt: string;
 }
 
+/** Whether the lot can be completed: blockers stop it, warnings only inform. */
+export interface Completion {
+  canComplete: boolean;
+  blockers: string[];
+  warnings: string[];
+}
+
 export interface CostSheet {
   lot: LotCostSummary;
   lines: CostLine[];
+  completion: Completion;
 }
 
 export interface CostLotPage {
@@ -56,24 +87,44 @@ export interface CostLotPage {
   totalCost: string;
 }
 
+/** Stats and charts for the lots matching the list's filters. */
+export interface CostOverview {
+  lots: number;
+  completed: number;
+  provisional: number;
+  unpacked: number;
+  totalCost: string;
+  pieces: { cut: number; good: number; packed: number };
+  avgPerPiece: string | null;
+  groups: CostGroup[];
+  statuses: Record<LotStatus, number>;
+  trend: { month: string; groups: Record<CostGroupKey, string>; total: string }[];
+}
+
 const keys = {
-  all: ["costing"] as const,
   lots: (filters: object) => ["costing", "lots", filters] as const,
+  overview: (filters: object) => ["costing", "overview", filters] as const,
   sheet: (id: string) => ["costing", "sheet", id] as const,
 };
 
-export const useCostLots = (filters: { search?: string; status?: string; page: number; pageSize: number }) =>
+type Params = Record<string, string | number | undefined>;
+
+const clean = (params: Params) =>
+  Object.fromEntries(Object.entries(params).filter(([, value]) => value !== undefined && value !== ""));
+
+export const useCostLots = (params: Params) =>
   useQuery({
-    queryKey: keys.lots(filters),
+    queryKey: keys.lots(params),
     queryFn: ({ signal }) =>
-      unwrap(
-        api.get<ApiSuccess<CostLotPage>>("/costing/lots", {
-          params: Object.fromEntries(
-            Object.entries(filters).filter(([, value]) => value !== undefined && value !== ""),
-          ),
-          signal,
-        }),
-      ),
+      unwrap(api.get<ApiSuccess<CostLotPage>>("/costing/lots", { params: clean(params), signal })),
+    placeholderData: keepPreviousData,
+  });
+
+export const useCostOverview = (params: Params) =>
+  useQuery({
+    queryKey: keys.overview(params),
+    queryFn: ({ signal }) =>
+      unwrap(api.get<ApiSuccess<CostOverview>>("/costing/overview", { params: clean(params), signal })),
     placeholderData: keepPreviousData,
   });
 
@@ -84,13 +135,18 @@ export const useCostSheet = (id: string | undefined) =>
     enabled: Boolean(id),
   });
 
+/** Saves the returned sheet, then refreshes costing and everything that shows lot status or value. */
 function useCostingMutation<T>(mutationFn: (input: T) => Promise<CostSheet>) {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn,
     onSuccess: (sheet) => queryClient.setQueryData(keys.sheet(sheet.lot.id), sheet),
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: keys.all }),
+    onSettled: () => {
+      for (const key of ["costing", "godown", "production", "stitching", "packing", "dashboard"]) {
+        void queryClient.invalidateQueries({ queryKey: [key] });
+      }
+    },
   });
 }
 
@@ -112,4 +168,12 @@ export const useAddCost = () =>
 export const useRemoveCost = () =>
   useCostingMutation(({ id, reason }: { id: string; reason: string }) =>
     unwrap(api.post<ApiSuccess<CostSheet>>(`/costing/costs/${id}/remove`, { reason })),
+  );
+
+export const useCompleteLot = () =>
+  useCostingMutation((lotId: string) => unwrap(api.post<ApiSuccess<CostSheet>>(`/costing/lots/${lotId}/complete`, {})));
+
+export const useReopenLot = () =>
+  useCostingMutation(({ lotId, reason }: { lotId: string; reason: string }) =>
+    unwrap(api.post<ApiSuccess<CostSheet>>(`/costing/lots/${lotId}/reopen`, { reason })),
   );

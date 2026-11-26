@@ -4,8 +4,8 @@ import { navigation } from "../config/navigation";
 import { login } from "./helpers";
 
 // The management pages as their users meet them: a lot's cost sheet, the reports, the
-// settings tabs, and a correction that has to wait for the owner's approval. Serial:
-// the approval test reverses the packing the first test posted.
+// settings tabs, and a correction an admin makes straight away. Serial: the correction
+// test reverses the packing the first test posted.
 test.describe.configure({ mode: "serial" });
 
 const today = new Date().toISOString().slice(0, 10);
@@ -127,14 +127,27 @@ test("an owner reads a lot's cost sheet, adds a cost, runs reports and sets lot 
     lines: [{ sizeLabel: "M", quantity: 30 }],
   });
 
-  // 1 · Costing: the lot's sheet, a manual cost added and then taken off with a reason.
+  // 1 · Costing: the overview, the lot's sheet, a manual cost added and taken off, then completed and reopened.
   await page.goto("/costing");
+  await expect(page.getByRole("heading", { name: "Cost by month" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Where the money goes" })).toBeVisible();
   await page.getByRole("searchbox", { name: "Search lots" }).fill("MG-1");
-  await page.getByRole("navigation", { name: "Lots" }).getByRole("button", { name: /MG-1/ }).click();
-  await expect(page.getByRole("heading", { name: "MG-1" })).toBeVisible();
-  await expect(page.getByText("Provisional: changes as work and costs post")).toBeVisible();
+  await expect(page.getByText("Search: MG-1")).toBeVisible();
 
-  const totalTile = page.getByText("Total cost", { exact: true }).locator("xpath=../..");
+  const listRow = page.getByRole("row", { name: /MG-1/ });
+
+  await expect(listRow).toContainText("Provisional");
+  await listRow.click();
+  await expect(page).toHaveURL(new RegExp(`/costing/${lotId}$`));
+  await expect(page.getByRole("heading", { name: "MG-1", level: 1 })).toBeVisible();
+  await expect(page.getByText("Provisional until completed")).toBeVisible();
+  // 2 pieces are still in rework: completing is refused, and the sheet says why.
+  await expect(page.getByRole("heading", { name: "Not ready to complete yet" })).toBeVisible();
+  await expect(page.getByText("2 pieces still in rework: fix or fail them first.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Complete lot" })).toBeDisabled();
+
+  // Next keeps the list page mounted (hidden) after navigating: only look at what is on screen.
+  const totalTile = page.getByText("Total cost", { exact: true }).filter({ visible: true }).locator("xpath=..").locator("span").nth(1);
   const totalBefore = (await totalTile.textContent())!;
 
   await page.getByRole("button", { name: "Add cost" }).click();
@@ -158,6 +171,50 @@ test("an owner reads a lot's cost sheet, adds a cost, runs reports and sets lot 
   await expect(page.getByText("Accessories of Rs 300.00 removed.")).toBeVisible();
   await expect(totalTile).toHaveText(totalBefore);
 
+  // The rework is settled: the lot can be completed, with the unpacked Good pieces noted.
+  await page.evaluate(async (date) => {
+    const csrf = ((await (await fetch("/api/v1/auth/csrf")).json()) as { data: { csrfToken: string } }).data.csrfToken;
+    const rework = (
+      (await (await fetch("/api/v1/stitching/rework?search=MG-1")).json()) as { data: { items: { id: string }[] } }
+    ).data.items[0]!;
+    const res = await fetch(`/api/v1/stitching/rework/${rework.id}/resolve`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+      body: JSON.stringify({ resolvedOn: date, recovered: 2, failed: 0 }),
+    });
+
+    if (!res.ok) throw new Error(`rework: ${res.status} ${await res.text()}`);
+  }, today);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Ready to complete" })).toBeVisible();
+  await expect(page.getByText("53 pieces Good but not packed will not count in the cost per piece.")).toBeVisible();
+  await page.getByRole("button", { name: "Complete lot" }).first().click();
+
+  const confirm = page.getByRole("dialog", { name: "Complete MG-1?" });
+
+  await confirm.getByRole("button", { name: "Complete MG-1" }).click();
+  await expect(page.getByText(/MG-1 completed\. Its cost per piece is final/)).toBeVisible();
+  await expect(page.getByText("Completed: the cost is final.")).toBeVisible();
+  await expect(page.getByText("Final: the lot is completed")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add cost" })).toHaveCount(0);
+
+  // The list shows it under Completed, with a final cost per piece.
+  await page.getByRole("link", { name: "Back to all lots" }).click();
+  await page.getByRole("tab", { name: /Completed/ }).click();
+  await expect(page).toHaveURL(/status=COMPLETED/);
+  await expect(page.getByRole("row", { name: /MG-1/ })).toContainText("Final");
+
+  // Reopened (with a reason) so the correction test below can still change its packing.
+  await page.getByRole("row", { name: /MG-1/ }).click();
+  await page.getByRole("button", { name: "Reopen lot" }).click();
+
+  const reopen = page.getByRole("dialog", { name: "Reopen MG-1?" });
+
+  await reopen.getByLabel("Why reopen it?").fill("Packing to correct");
+  await reopen.getByRole("button", { name: "Reopen" }).click();
+  await expect(page.getByText("MG-1 reopened. Its cost per piece is provisional again.")).toBeVisible();
+  await expect(page.getByText("Provisional until completed")).toBeVisible();
+
   // 2 · Reports: catalog → lot-wise production for this lot → CSV.
   await page.goto("/reports");
   await page.getByRole("button", { name: /Lot-wise production/ }).click();
@@ -168,8 +225,9 @@ test("an owner reads a lot's cost sheet, adds a cost, runs reports and sets lot 
   const lotRow = page.getByRole("row", { name: /MG-1/ });
 
   await expect(lotRow).toContainText("84");
-  await expect(lotRow).toContainText("81");
-  await expect(lotRow).toContainText("51");
+  // 83 Good (81 + the 2 fixed in rework), 53 still to pack.
+  await expect(lotRow).toContainText("83");
+  await expect(lotRow).toContainText("53");
 
   const [download] = await Promise.all([
     page.waitForEvent("download"),
@@ -178,7 +236,7 @@ test("an owner reads a lot's cost sheet, adds a cost, runs reports and sets lot 
 
   expect(download.suggestedFilename()).toMatch(/lot-production.*\.csv$/);
   await page.getByRole("button", { name: "All reports" }).click();
-  await expect(page.getByRole("button", { name: /Approvals history/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Approvals history/ })).toHaveCount(0);
 
   // 3 · Settings: a new lot pattern is suggested in the cutting form.
   await page.goto("/settings?tab=production");
@@ -195,64 +253,25 @@ test("an owner reads a lot's cost sheet, adds a cost, runs reports and sets lot 
   await expect(page.getByText("Settings saved.")).toBeVisible();
 });
 
-test("a reversal waits for approval, and the owner's approval makes it", async ({ page }) => {
+test("an admin's reversal happens straight away: there are no approvals", async ({ page }) => {
   test.setTimeout(120_000);
-  await signIn(page, "owner@garment.test");
-  await page.goto("/settings?tab=approvals");
-  await page.getByRole("switch", { name: /Reversals need approval/ }).click();
-  await page.getByRole("button", { name: "Save settings" }).click();
-  await expect(page.getByText("Settings saved.")).toBeVisible();
+  await signIn(page, "admin@garment.test");
+  await page.goto("/packing?tab=entries");
+  await page.getByRole("row", { name: /MG-1/ }).first().click();
 
-  try {
-    // The admin asks: the button says so, and nothing changes yet.
-    await signIn(page, "admin@garment.test");
-    await page.goto("/packing?tab=entries");
-    await page.getByRole("row", { name: /MG-1/ }).first().click();
+  const entry = page.getByRole("dialog", { name: /PK-\d{4}/ });
 
-    const entry = page.getByRole("dialog", { name: /PK-\d{4}/ });
+  await entry.getByRole("button", { name: "Reverse…" }).click();
+  await entry.getByLabel("Why reverse?").fill("Packed into the wrong cartons");
+  await entry.getByRole("button", { name: "Reverse entry" }).click();
+  await expect(page.getByText(/PK-\d{4} reversed\./)).toBeVisible();
+  await page.goto("/packing");
+  await expect(page.getByRole("row", { name: /MG-1/ })).toContainText("83");
 
-    await entry.getByRole("button", { name: "Reverse…" }).click();
-    await expect(entry.getByText(/Needs approval/)).toBeVisible();
-    await entry.getByLabel("Why reverse?").fill("Packed into the wrong cartons");
-    await entry.getByRole("button", { name: "Request reversal" }).click();
-    await expect(page.getByText(/Sent for approval/)).toBeVisible();
-    await page.goto("/packing");
-    await expect(page.getByRole("row", { name: /MG-1/ })).toContainText("51");
-
-    await page.goto("/approvals");
-    await page.getByRole("row", { name: /Reverse packing/ }).click();
-    await expect(page.getByRole("button", { name: "Cancel request" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Approve and apply" })).toHaveCount(0);
-
-    // The owner sees it waiting and approves it: the pieces go back to packing.
-    await signIn(page, "owner@garment.test");
-    await expect(page.getByRole("button", { name: /need attention/ })).toBeVisible();
-    await page.goto("/approvals");
-    await expect(page.getByRole("tab", { name: /Pending/ })).toContainText("1");
-    await page.getByRole("row", { name: /Reverse packing/ }).click();
-    await page.getByRole("button", { name: "Approve and apply" }).click();
-    await expect(page.getByText(/Approved: .*The correction is done\./)).toBeVisible();
-    await page.getByRole("tab", { name: "Approved" }).click();
-    await expect(page.getByRole("row", { name: /Reverse packing/ })).toContainText("by Olivia Owner");
-    await page.goto("/packing");
-    await expect(page.getByRole("row", { name: /MG-1/ })).toContainText("81");
-  } finally {
-    await signIn(page, "owner@garment.test");
-    await api(
-      page,
-      "/api/v1/settings",
-      {
-        companyName: "MD Fashion Center",
-        address: null,
-        phone: null,
-        defaultReorderLevel: null,
-        lotNumberPattern: "LOT-{seq}",
-        approveAdjustments: false,
-        approveReversals: false,
-      },
-      "PUT",
-    );
-  }
+  // The Approvals page and its settings tab are gone.
+  await page.goto("/approvals");
+  await expect(page.getByRole("heading", { name: "Approvals" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Approvals" })).toHaveCount(0);
 });
 
 const ACCOUNTS = [
