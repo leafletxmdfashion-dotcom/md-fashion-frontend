@@ -79,12 +79,13 @@ test.describe("session", () => {
 
     // This browser still holds its (now dead) cookie; its next API call is refused. That may be
     // a background refresh before the search is typed, so the search itself is best effort.
+    // Generous waits: late in a long full run the machine is busy, and 5 s was not always enough.
     await page
       .getByPlaceholder(/Search/)
       .first()
-      .fill("denim", { timeout: 5_000 })
+      .fill("denim", { timeout: 10_000 })
       .catch(() => undefined);
-    await expect(page).toHaveURL(/reason=expired$/);
+    await expect(page).toHaveURL(/reason=expired$/, { timeout: 15_000 });
     await expect(page.getByText("Your session has ended. Please log in again.")).toBeVisible();
   });
 
