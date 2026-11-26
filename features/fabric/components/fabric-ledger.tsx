@@ -15,6 +15,7 @@ import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
 import { ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { useSeasonAsOf } from "@/features/seasons/season-context";
 
 import { useFabric, useFabricList, useFabricOptions, useMovements } from "../hooks/use-fabric";
 import {
@@ -71,6 +72,7 @@ const COLUMNS: DataColumn<Movement>[] = [
     className: "hidden sm:table-cell",
     sortable: true,
     filter: { type: "date" },
+    season: true,
     skeleton: { width: "w-20" },
     cell: (movement) => <span className="whitespace-nowrap text-muted-foreground">{formatDate(movement.date)}</span>,
   },
@@ -221,7 +223,7 @@ function LedgerStats({
   onEdit?: () => void;
 }) {
   const grid = cn("grid grid-cols-2 gap-3 transition-opacity lg:grid-cols-4", refreshing && "opacity-60");
-  const stock = useFabricList({ page: 1, pageSize: 1 }).data?.summary;
+  const stock = useFabricList({ page: 1, pageSize: 1, ...useSeasonAsOf() }).data?.summary;
   if (failed && !data) return null;
 
   if (fabricId) {

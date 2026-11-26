@@ -31,6 +31,7 @@ const COLUMNS: DataColumn<Inward>[] = [
     className: "hidden sm:table-cell",
     sortable: true,
     filter: { type: "date" },
+    season: true,
     skeleton: { width: "w-20" },
     cell: (inward) => <span className="whitespace-nowrap text-muted-foreground">{formatDate(inward.inwardDate)}</span>,
   },

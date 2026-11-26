@@ -1,10 +1,13 @@
 "use client";
 
+import { Suspense } from "react";
+
 import { AppSidebar } from "@/components/app-sidebar";
 import { ConnectionBanner } from "@/components/connection-banner";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { AuthGuard } from "@/features/auth/components/auth-guard";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
+import { SeasonProvider } from "@/features/seasons/season-context";
 
 // The sidebar primitive writes this cookie on every toggle.
 function sidebarWasOpen(): boolean {
@@ -16,13 +19,18 @@ function Shell({ children }: { children: React.ReactNode }) {
   // Only reached in the browser: the session is fetched client-side, so `document` exists.
   if (!user) return null;
   return (
-    <SidebarProvider defaultOpen={sidebarWasOpen()}>
-      <AppSidebar user={user} />
-      <SidebarInset>
-        <ConnectionBanner />
-        {children}
-      </SidebarInset>
-    </SidebarProvider>
+    // The season shown comes from the link (useSearchParams), hence the Suspense boundary.
+    <Suspense fallback={null}>
+      <SeasonProvider>
+        <SidebarProvider defaultOpen={sidebarWasOpen()}>
+          <AppSidebar user={user} />
+          <SidebarInset>
+            <ConnectionBanner />
+            {children}
+          </SidebarInset>
+        </SidebarProvider>
+      </SeasonProvider>
+    </Suspense>
   );
 }
 

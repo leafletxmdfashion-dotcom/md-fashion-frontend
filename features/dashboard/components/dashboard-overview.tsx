@@ -35,6 +35,7 @@ import { hasPermission } from "@/features/auth/lib/permissions";
 import { InwardFormDialog } from "@/features/fabric/components/inward-form-dialog";
 import { formatDate, formatQty, todayISO } from "@/features/fabric/lib/format";
 import { moneyText } from "@/features/production/lib/format";
+import { useSeason } from "@/features/seasons/season-context";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { cn } from "@/lib/utils";
 
@@ -74,6 +75,7 @@ const PRESETS = [
   { value: "90", label: "90 days" },
   { value: "month", label: "This month" },
   { value: "year", label: "This year" },
+  { value: "season", label: "Season" },
   { value: "custom", label: "Custom" },
 ] as const;
 
@@ -82,10 +84,20 @@ type Preset = (typeof PRESETS)[number]["value"];
 const shift = (date: string, days: number) =>
   new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
-function rangeOf(preset: Preset, from: string, to: string): { from: string; to: string } {
+function rangeOf(
+  preset: Preset,
+  from: string,
+  to: string,
+  season: { from: string; to: string } | null,
+): { from: string; to: string } {
   const today = todayISO();
 
   switch (preset) {
+    case "season":
+      // The dashboard reads at most a year: a longer season shows its last year.
+      return season
+        ? { from: season.from > shift(season.to, -365) ? season.from : shift(season.to, -365), to: season.to }
+        : { from: shift(today, -29), to: today };
     case "7":
       return { from: shift(today, -6), to: today };
     case "90":
@@ -864,8 +876,12 @@ export function DashboardOverview() {
   const { data: user } = useCurrentUser();
   const { filters, setFilters } = useUrlFilters(["period", "from", "to"]);
   const [purchasing, setPurchasing] = useState(0);
-  const preset = (PRESETS.some((item) => item.value === filters.period) ? filters.period : "30") as Preset;
-  const range = rangeOf(preset, filters.from, filters.to);
+  const season = useSeason();
+  // A past season opens on its own dates; otherwise the last 30 days.
+  const fallback: Preset = season?.archive ? "season" : "30";
+  const presets = PRESETS.filter((item) => item.value !== "season" || season?.range);
+  const preset = (presets.some((item) => item.value === filters.period) ? filters.period : fallback) as Preset;
+  const range = rangeOf(preset, filters.from, filters.to, season?.range ?? null);
   const dashboard = useDashboard(range);
   const data = dashboard.data;
 
@@ -908,10 +924,10 @@ export function DashboardOverview() {
               setFilters(
                 value === "custom"
                   ? { period: value, from: range.from, to: range.to }
-                  : { period: value === "30" ? "" : value, from: "", to: "" },
+                  : { period: value === fallback ? "" : value, from: "", to: "" },
               )
             }
-            options={PRESETS}
+            options={presets}
           />
           {preset === "custom" ? (
             <span className="flex items-center gap-1.5">

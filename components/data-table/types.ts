@@ -22,6 +22,8 @@ export interface DataColumn<T> {
   headerHidden?: boolean;
   /** False keeps the column out of the column picker (e.g. the identifying column). */
   hideable?: boolean;
+  /** A date column that places the row in a season: the list keeps to the season being shown. */
+  season?: boolean;
 }
 
 /** Query-string keys a column's filter uses; mirrors md_backend/src/lib/list-query.ts. */

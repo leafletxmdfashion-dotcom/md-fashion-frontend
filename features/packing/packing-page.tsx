@@ -700,6 +700,7 @@ function entryColumns(showMoney: boolean): DataColumn<PackingEntryRow>[] {
       header: "Date",
       sortable: true,
       filter: { type: "date" },
+      season: true,
       skeleton: { width: "w-20" },
       cell: (row) => (
         <>
@@ -859,6 +860,7 @@ const LINE_COLUMNS: DataColumn<PackingLineRow>[] = [
     header: "Date",
     sortable: true,
     filter: { type: "date" },
+    season: true,
     skeleton: { width: "w-20" },
     cell: (row) => <span className="whitespace-nowrap">{formatDate(row.date)}</span>,
   },

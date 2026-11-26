@@ -21,7 +21,7 @@ test("add purchase by fabric name, adjustment, ledger and reversal work end to e
   await purchase.getByLabel("Invoice / bill no.").fill("INV-2401");
   await expect(purchase.getByText("Rs 54,000.00")).toBeVisible();
   await purchase.getByRole("button", { name: "Add purchase" }).click();
-  await expect(page.getByText(/FI-0001 added: 120 kg of Cotton Jersey \(new fabric FAB-\d{4}\)/)).toBeVisible();
+  await expect(page.getByText(/FI-\d{4} added: 120 kg of Cotton Jersey \(new fabric FAB-\d{4}\)/)).toBeVisible();
   await expect(purchase).toBeHidden();
 
   // The same name in another case is the same fabric: its unit and reorder level come along.
@@ -35,6 +35,10 @@ test("add purchase by fabric name, adjustment, ledger and reversal work end to e
   await purchase.getByLabel("Rate", { exact: true }).fill("450");
   await purchase.getByRole("button", { name: "Add purchase" }).click();
   await expect(purchase).toBeHidden();
+  // Its number, whatever other specs bought before (FI-0002 on an empty database).
+  const second = /FI-\d{4}/.exec(
+    (await page.getByText(/FI-\d{4} added: 40 kg of Cotton Jersey/).textContent()) ?? "",
+  )![0];
   const rows = page.getByRole("row").filter({ hasText: "Cotton Jersey" });
   await expect(rows).toHaveCount(2);
 
@@ -76,15 +80,15 @@ test("add purchase by fabric name, adjustment, ledger and reversal work end to e
 
   // Reverse the second purchase from the register.
   await page.goto("/fabric/purchases");
-  await page.getByLabel("Search purchases").fill("FI-0002");
+  await page.getByLabel("Search purchases").fill(second);
   await expect(rows).toHaveCount(1);
   await rows.click();
   const sheet = page.getByRole("dialog");
-  await expect(sheet).toContainText("FI-0002");
+  await expect(sheet).toContainText(second);
   await sheet.getByRole("button", { name: "Reverse purchase" }).click();
   await sheet.getByLabel("Reason").fill("Wrong roll entered");
   await sheet.getByRole("button", { name: "Reverse purchase" }).click();
-  await expect(page.getByText("FI-0002 reversed")).toBeVisible();
+  await expect(page.getByText(`${second} reversed`)).toBeVisible();
   await expect(rows).toContainText("Reversed");
 
   // The old Fabric Master address now opens Stock & Ledger.

@@ -8,6 +8,7 @@ import type * as React from "react";
 import { AlertsBell } from "@/components/alerts-bell";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { navigation } from "@/config/navigation";
+import { SeasonBanner, SeasonSwitcher } from "@/features/seasons/season-switcher";
 
 /** Section for the breadcrumb, from the sidebar config (longest matching href wins). */
 function useTrail(title: string): { group?: string; href?: string } {
@@ -51,7 +52,8 @@ function Topbar({ title }: { title: string }) {
           </li>
         </ol>
       </nav>
-      <div className="ml-auto">
+      <div className="ml-auto flex items-center gap-2">
+        <SeasonSwitcher />
         <AlertsBell />
       </div>
     </header>
@@ -80,6 +82,7 @@ export function Page({
     <>
       <Topbar title={title} />
       <div className="grid w-full flex-1 content-start gap-6 p-4 sm:p-6 xl:p-7">
+        <SeasonBanner />
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
           {/* The description wraps first, so actions keep their place at the top right. */}
           <div className="flex min-w-0 flex-1 basis-md items-start gap-3">

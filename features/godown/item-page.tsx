@@ -47,6 +47,7 @@ const LOT_COLUMNS: DataColumn<FinishedLot>[] = [
     header: "Date",
     sortable: true,
     filter: { type: "date" },
+    season: true,
     skeleton: { width: "w-20" },
     cell: (row) => <span className="whitespace-nowrap">{formatDate(row.productionDate)}</span>,
   },

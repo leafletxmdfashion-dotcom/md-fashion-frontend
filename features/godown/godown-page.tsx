@@ -50,6 +50,7 @@ import { hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate, todayISO } from "@/features/fabric/lib/format";
 import { MergeItemsButton, MergeItemsDialog } from "@/features/production/components/item-tools";
 import { moneyText } from "@/features/production/lib/format";
+import { useSeasonAsOf } from "@/features/seasons/season-context";
 import { pieces } from "@/features/stitching/lib/format";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { ApiError } from "@/lib/api-client";
@@ -769,7 +770,8 @@ function StockTable({
     inProductionMin: view === "production" ? "1" : columnParams.inProductionMin,
     toPackMin: view === "pack" ? "1" : columnParams.toPackMin,
   };
-  const stock = useStock({ ...params, page: table.page, pageSize: table.pageSize });
+  const asOf = useSeasonAsOf();
+  const stock = useStock({ ...params, ...asOf, page: table.page, pageSize: table.pageSize });
 
   return (
     <DataTable
@@ -897,6 +899,7 @@ const MOVEMENT_COLUMNS: DataColumn<Movement>[] = [
     header: "Date",
     sortable: true,
     filter: { type: "date" },
+    season: true,
     skeleton: { width: "w-20" },
     cell: (row) => <span className="whitespace-nowrap">{formatDate(row.date)}</span>,
   },
@@ -996,6 +999,7 @@ const DISPATCH_COLUMNS: DataColumn<DispatchRow>[] = [
     header: "Date",
     sortable: true,
     filter: { type: "date" },
+    season: true,
     skeleton: { sub: true, width: "w-20" },
     cell: (row) => (
       <>
@@ -1089,7 +1093,8 @@ export function GodownPage() {
   const { data: user } = useCurrentUser();
   const { filters, resetTo: setFilters } = useUrlFilters(["tab"]);
   const tab = (TABS as readonly string[]).includes(filters.tab ?? "") ? filters.tab! : "stock";
-  const overview = useStock({ pageSize: 1 }).data;
+  const asOf = useSeasonAsOf();
+  const overview = useStock({ pageSize: 1, ...asOf }).data;
   const summary = overview?.summary;
   const [dialog, setDialog] = useState<{
     kind: "dispatch" | "adjust";

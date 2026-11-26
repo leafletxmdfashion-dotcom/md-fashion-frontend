@@ -78,6 +78,7 @@ const columns: DataColumn<LotCostSummary>[] = [
     className: "hidden lg:table-cell",
     sortable: true,
     filter: { type: "date" },
+    season: true,
     skeleton: { width: "w-20" },
     cell: (lot) => <span className="whitespace-nowrap text-muted-foreground">{formatDate(lot.productionDate)}</span>,
   },

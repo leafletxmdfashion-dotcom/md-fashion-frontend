@@ -172,6 +172,43 @@ test("the audit log finds who changed access, why, and from where", async ({ pag
 
 test("the dashboard shows the flow, where pieces are, and follows the period filter", async ({ page }) => {
   await signIn(page, "owner@garment.test");
+
+  // Something cut today, so the flow has numbers (this spec may run on its own).
+  const today = new Date().toISOString().slice(0, 10);
+  const fabric = (
+    (await api(page, "/api/v1/fabrics/inwards", {
+      fabricName: "Dash Jersey",
+      unit: "KG",
+      inwardDate: today,
+      quantity: 50,
+      rate: 400,
+    })) as unknown as { inward: { fabric: { id: string } } }
+  ).inward.fabric.id;
+  const master = (
+    await api(page, "/api/v1/karigars", {
+      name: "Dash Cutter",
+      category: "CUTTING_MASTER",
+      payMode: "PER_PIECE",
+      payRate: 0,
+    })
+  ).karigar!.id;
+  const created = await api(page, "/api/v1/production-lots", {
+    lotNumber: "DASH-1",
+    article: { name: "Dash Tee" },
+    fabricId: fabric,
+    productionDate: today,
+    targetQuantity: null,
+    cutting: {
+      cuttingMasterId: master,
+      cuttingDate: today,
+      marker: { measuredPalaKg: "2", weightSource: "MEASURED", repetitionsPerLayer: 1 },
+      sizes: [{ label: "M", piecesPerPala: 2 }],
+      colours: [{ name: "Grey", rolls: [{ issuedKg: "10" }] }],
+    },
+  });
+
+  await api(page, `/api/v1/cutting-batches/${created.batch!.id}/finalize`, {});
+  await page.reload();
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
 
   const flow = page.getByRole("region", { name: "Production flow" });

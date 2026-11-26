@@ -13,6 +13,7 @@ import {
   Sun,
   type LucideIcon,
 } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -39,6 +40,7 @@ import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate, todayISO } from "@/features/fabric/lib/format";
 import { ApiError } from "@/lib/api-client";
+import { seasonSlug } from "./season-context";
 import { cn } from "@/lib/utils";
 
 import {
@@ -575,12 +577,17 @@ function CurrentSeason({
   );
 }
 
-/** One ended season, as a folder. Opening it comes with the season view. */
+/** One ended season, as a folder: opening it shows the whole app for that season, read-only. */
 function SeasonFolder({ season }: { season: Season }) {
   const Icon = KIND[season.kind].icon;
 
   return (
-    <li className="grid gap-3 rounded-xl border bg-card p-4 shadow-xs">
+    <li>
+      <Link
+        href={`/dashboard?season=${seasonSlug(season)}`}
+        aria-label={`Open ${season.name}`}
+        className="grid h-full gap-3 rounded-xl border bg-card p-4 shadow-xs transition-colors outline-none hover:border-foreground/20 hover:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
       <div className="flex items-start gap-3">
         <span className="relative grid size-11 shrink-0 place-items-center rounded-lg bg-warning-soft text-warning">
           <Folder className="size-6" aria-hidden />
@@ -597,9 +604,13 @@ function SeasonFolder({ season }: { season: Season }) {
           Closed
         </StatusChip>
       </div>
-      <p className="text-xs text-muted-foreground">
-        {plural(season.days, "day")} · ended by {season.closedBy}
+      <p className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span>
+          {plural(season.days, "day")} · ended by {season.closedBy}
+        </span>
+        <span className="font-medium text-link">Open →</span>
       </p>
+      </Link>
     </li>
   );
 }
@@ -620,14 +631,6 @@ export function SeasonsPage() {
       <Page
         title="Seasons"
         description="Work is counted season by season. Start a season when it begins and end it when it is over; ended seasons stay here with all their records."
-        actions={
-          canManage && data && !current ? (
-            <Button onClick={() => setDialog("start")}>
-              <CalendarPlus aria-hidden />
-              Start season
-            </Button>
-          ) : null
-        }
       >
         {seasons.isError ? (
           <ErrorState title="Could not load the seasons" error={seasons.error} onRetry={() => void seasons.refetch()} />

@@ -56,10 +56,12 @@ export interface StartInput {
 
 const KEY = ["seasons"] as const;
 
-export const useSeasons = () =>
+export const useSeasons = (enabled = true) =>
   useQuery({
     queryKey: KEY,
     queryFn: ({ signal }) => unwrap(api.get<ApiSuccess<SeasonList>>("/seasons", { signal })),
+    enabled,
+    staleTime: 60_000,
   });
 
 function useSeasonMutation<T>(mutationFn: (input: T) => Promise<Season>) {

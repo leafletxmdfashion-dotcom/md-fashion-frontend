@@ -42,6 +42,7 @@ import { formatDate, todayISO } from "@/features/fabric/lib/format";
 import { useLots } from "@/features/production/hooks/use-production";
 import { moneyText } from "@/features/production/lib/format";
 import { useSettings } from "@/features/settings/settings.api";
+import { useSeason } from "@/features/seasons/season-context";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { api, ApiError, unwrap, type ApiSuccess } from "@/lib/api-client";
 import { downloadServerCsv } from "@/lib/csv";
@@ -278,8 +279,12 @@ function ReportView({ meta, reports }: { meta: ReportMeta; reports: ReportMeta[]
   const settings = useSettings();
   const url = useUrlFilters(["report", "from", "to", "lot"]);
   const [exporting, setExporting] = useState(false);
-  const from = url.filters.from || monthStart();
-  const to = url.filters.to || todayISO();
+  const season = useSeason();
+  const seasonRange = season?.range ?? null;
+  // A past season opens on its own dates; otherwise this month.
+  const from = url.filters.from || (season?.archive && seasonRange ? seasonRange.from : monthStart());
+  const to = url.filters.to || (season?.archive && seasonRange ? seasonRange.to : todayISO());
+  const period = seasonRange && from === seasonRange.from && to === seasonRange.to ? "season" : presetOf(from, to);
   const params: Record<string, string> = {
     ...(meta.dated ? { from, to } : {}),
     ...(meta.byLot && url.filters.lot ? { lotId: url.filters.lot } : {}),
@@ -311,9 +316,7 @@ function ReportView({ meta, reports }: { meta: ReportMeta; reports: ReportMeta[]
       {/* Printed header: the company and what the report covers. */}
       <div className="hidden border-b pb-2 print:block">
         <p className="text-lg font-bold">{settings.data?.companyName}</p>
-        <p className="text-xs">
-          {[settings.data?.address, settings.data?.phone].filter(Boolean).join(" · ")}
-        </p>
+        <p className="text-xs">{[settings.data?.address, settings.data?.phone].filter(Boolean).join(" · ")}</p>
       </div>
 
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -369,16 +372,25 @@ function ReportView({ meta, reports }: { meta: ReportMeta; reports: ReportMeta[]
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-lg border bg-card print:overflow-visible print:border-0">
-        <div className="flex min-h-14 flex-wrap items-center gap-2 border-b p-3 print:hidden">
+      {/* Filters above the table, as on every list. */}
+      <div className="grid gap-3">
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
           {meta.dated ? (
             <>
               <Select
-                items={[...PRESETS, { value: "custom", label: "Custom dates" }]}
-                value={presetOf(from, to)}
-                onValueChange={(value) => value && value !== "custom" && url.setFilters(presetRange(value))}
+                items={[
+                  ...PRESETS,
+                  ...(seasonRange ? [{ value: "season", label: "Whole season" }] : []),
+                  { value: "custom", label: "Custom dates" },
+                ]}
+                value={period}
+                onValueChange={(value) =>
+                  value === "season" && seasonRange
+                    ? url.setFilters(seasonRange)
+                    : value && value !== "custom" && url.setFilters(presetRange(value))
+                }
               >
-                <SelectTrigger className="w-40" aria-label="Period">
+                <SelectTrigger className="w-40 bg-card" aria-label="Period">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -387,6 +399,7 @@ function ReportView({ meta, reports }: { meta: ReportMeta; reports: ReportMeta[]
                       {preset.label}
                     </SelectItem>
                   ))}
+                  {seasonRange ? <SelectItem value="season">Whole season</SelectItem> : null}
                   <SelectItem value="custom" disabled>
                     Custom dates
                   </SelectItem>
@@ -396,7 +409,7 @@ function ReportView({ meta, reports }: { meta: ReportMeta; reports: ReportMeta[]
                 <Input
                   type="date"
                   aria-label="From"
-                  className="w-38"
+                  className="w-38 bg-card"
                   max={to}
                   value={from}
                   onChange={(event) => event.target.value && url.setFilters({ from: event.target.value })}
@@ -405,7 +418,7 @@ function ReportView({ meta, reports }: { meta: ReportMeta; reports: ReportMeta[]
                 <Input
                   type="date"
                   aria-label="To"
-                  className="w-38"
+                  className="w-38 bg-card"
                   min={from}
                   max={todayISO()}
                   value={to}
@@ -423,7 +436,7 @@ function ReportView({ meta, reports }: { meta: ReportMeta; reports: ReportMeta[]
               value={url.filters.lot}
               onValueChange={(value) => url.setFilters({ lot: value ?? "" })}
             >
-              <SelectTrigger className="w-44" aria-label="Lot">
+              <SelectTrigger className="w-44 bg-card" aria-label="Lot">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -450,25 +463,27 @@ function ReportView({ meta, reports }: { meta: ReportMeta; reports: ReportMeta[]
           </span>
         </div>
 
-        {report.isError ? (
-          <ErrorState title="Could not run this report" error={report.error} onRetry={() => void report.refetch()} />
-        ) : !report.data ? (
-          <div className="grid gap-2 p-4" aria-busy>
-            {Array.from({ length: 6 }, (_, index) => (
-              <Skeleton key={index} className="h-8" />
-            ))}
-          </div>
-        ) : rows === 0 ? (
-          <EmptyState
-            icon={ChartNoAxesCombined}
-            title="Nothing for these filters"
-            description={meta.dated ? "Try a longer period or another lot." : "Try another lot."}
-          />
-        ) : (
-          <div className={cn("transition-opacity", report.isFetching && "opacity-60")}>
-            <ReportTable data={report.data} />
-          </div>
-        )}
+        <div className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs print:overflow-visible print:border-0 print:shadow-none">
+          {report.isError ? (
+            <ErrorState title="Could not run this report" error={report.error} onRetry={() => void report.refetch()} />
+          ) : !report.data ? (
+            <div className="grid gap-2 p-4" aria-busy>
+              {Array.from({ length: 6 }, (_, index) => (
+                <Skeleton key={index} className="h-8" />
+              ))}
+            </div>
+          ) : rows === 0 ? (
+            <EmptyState
+              icon={ChartNoAxesCombined}
+              title="Nothing for these filters"
+              description={meta.dated ? "Try a longer period or another lot." : "Try another lot."}
+            />
+          ) : (
+            <div className={cn("transition-opacity", report.isFetching && "opacity-60")}>
+              <ReportTable data={report.data} />
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -509,11 +524,7 @@ function Reports() {
 
   const meta = catalog.data.find((report) => report.key === url.filters.report);
 
-  return meta ? (
-    <ReportView key={meta.key} meta={meta} reports={catalog.data} />
-  ) : (
-    <Catalog reports={catalog.data} />
-  );
+  return meta ? <ReportView key={meta.key} meta={meta} reports={catalog.data} /> : <Catalog reports={catalog.data} />;
 }
 
 export function ReportsPage() {

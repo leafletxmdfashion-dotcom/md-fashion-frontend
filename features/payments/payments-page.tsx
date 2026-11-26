@@ -32,6 +32,7 @@ import { hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate, todayISO } from "@/features/fabric/lib/format";
 import { useKarigarOptions } from "@/features/production/hooks/use-production";
 import { CATEGORY_LABEL, karigarCode, moneyText } from "@/features/production/lib/format";
+import { useSeasonAsOf } from "@/features/seasons/season-context";
 import type { KarigarCategory } from "@/features/production/types/production.types";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { ApiError } from "@/lib/api-client";
@@ -461,8 +462,10 @@ function PeopleTable({
   onRecord: (id: string, type: ManualType) => void;
 }) {
   const table = useDataTableState(PEOPLE_COLUMNS, ["balance"]);
+  const asOf = useSeasonAsOf();
   const people = usePeople({
     ...table.params,
+    ...asOf,
     page: table.page,
     pageSize: table.pageSize,
   });
@@ -614,7 +617,7 @@ export function PaymentsPage() {
   const { data: user } = useCurrentUser();
   const { filters, resetTo: setFilters } = useUrlFilters(["tab", "person", "balance"]);
   const canManage = hasPermission(user, "payments.manage");
-  const summary = usePeople({ page: 1, pageSize: 1 }).data?.summary;
+  const summary = usePeople({ page: 1, pageSize: 1, ...useSeasonAsOf() }).data?.summary;
   const [record, setRecord] = useState<{
     personId: string;
     type: ManualType;

@@ -35,6 +35,7 @@ const COLUMNS: DataColumn<IssueListItem>[] = [
     className: "hidden sm:table-cell",
     sortable: true,
     filter: { type: "date" },
+    season: true,
     skeleton: { width: "w-20" },
     cell: (issue) => <span className="whitespace-nowrap text-muted-foreground">{formatDate(issue.date)}</span>,
   },

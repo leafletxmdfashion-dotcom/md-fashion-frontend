@@ -44,6 +44,10 @@ export function useUrlFilters<K extends string>(keys: readonly K[]) {
      */
     resetTo: (patch: Partial<Record<K, string>>) => {
       const next = new URLSearchParams();
+      // The season shown is not a filter: it stays.
+      const season = new URLSearchParams(window.location.search).get("season");
+
+      if (season) next.set("season", season);
 
       for (const [key, value] of Object.entries(patch)) if (value) next.set(key, String(value));
 

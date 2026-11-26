@@ -182,7 +182,8 @@ test("admin runs a lot from cutting to dispatch and pays the people", async ({ p
 
   // 5 · Godown: packed stock arrived by item and size; dispatch some.
   await page.goto("/godown");
-  await expect(page.getByRole("button", { name: /Pieces in stock\s*31/ })).toBeVisible();
+  // Other specs may have stock too: this item's own row has its 31.
+  await expect(page.getByRole("row", { name: /Flow Trouser/ })).toContainText("31");
 
   const stockRow = page.getByRole("row", { name: /Flow Trouser/ });
 
@@ -199,7 +200,7 @@ test("admin runs a lot from cutting to dispatch and pays the people", async ({ p
   await dispatch.getByLabel("Dispatch Flow Trouser M").fill("5");
   await dispatch.getByRole("button", { name: "Dispatch", exact: true }).click();
   await expect(page.getByText(/DS-\d{4}: 5 pcs sent to Sharma Traders/)).toBeVisible();
-  await expect(page.getByRole("button", { name: /Pieces in stock\s*26/ })).toBeVisible();
+  await expect(page.getByRole("row", { name: /Flow Trouser/ })).toContainText("26");
 
   await page.getByRole("tab", { name: "Dispatches" }).click();
   await expect(page.getByRole("row", { name: /Sharma Traders/ })).toContainText("CH-1");

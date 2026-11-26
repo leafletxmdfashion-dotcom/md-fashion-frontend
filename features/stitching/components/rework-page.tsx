@@ -127,6 +127,7 @@ const REJECT_COLUMNS: DataColumn<RejectRow>[] = [
     header: "Date",
     sortable: true,
     filter: { type: "date" },
+    season: true,
     skeleton: { width: "w-20" },
     cell: (row) => (
       <>

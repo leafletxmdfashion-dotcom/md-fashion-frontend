@@ -23,6 +23,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useSeason } from "@/features/seasons/season-context";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { ApiError } from "@/lib/api-client";
 import { downloadServerCsv } from "@/lib/csv";
@@ -40,8 +41,13 @@ export type { DataColumn } from "./types";
 export function useDataTableState<T>(columns: DataColumn<T>[], extraKeys: readonly string[] = []) {
   const keys = ["q", "sort", "dir", ...extraKeys, ...columns.flatMap(filterKeys)];
   const url = useUrlFilters(keys);
+  const range = useSeason()?.range;
   const { q, sort, dir, ...rest } = url.filters;
   const params: Record<string, string> = Object.fromEntries(Object.entries(rest).filter(([, value]) => value));
+  const dated = columns.find((column) => column.season && column.filter?.type === "date");
+
+  // The list keeps to the season shown, inside any dates the user picked (sent, not shown as a filter).
+  if (dated && range) Object.assign(params, seasonDates(dated.id, params, range));
   if (q) params.search = q;
   if (sort) {
     params.sort = sort;
@@ -55,6 +61,21 @@ export function useDataTableState<T>(columns: DataColumn<T>[], extraKeys: readon
 }
 
 export type DataTableState = ReturnType<typeof useDataTableState>;
+
+/** A date column's From/To narrowed to a season's range (ISO dates compare as text). */
+export function seasonDates(
+  id: string,
+  params: Record<string, string>,
+  range: { from: string; to: string },
+): Record<string, string> {
+  const from = params[`${id}From`];
+  const to = params[`${id}To`];
+
+  return {
+    [`${id}From`]: from && from > range.from ? from : range.from,
+    [`${id}To`]: to && to < range.to ? to : range.to,
+  };
+}
 
 export interface ExtraFilter {
   label: string;
