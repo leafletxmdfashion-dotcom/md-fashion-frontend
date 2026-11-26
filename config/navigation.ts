@@ -2,7 +2,6 @@ import {
   BookUser,
   Calculator,
   ChartNoAxesCombined,
-  ClipboardCheck,
   FileClock,
   LayoutDashboard,
   Package,
@@ -21,7 +20,6 @@ import {
 
 import type { NavGroup } from "@/types/navigation";
 
-// Approvals has no permission: approvers decide there, everyone else follows their own requests.
 export const navigation: NavGroup[] = [
   {
     title: "Overview",
@@ -131,11 +129,6 @@ export const navigation: NavGroup[] = [
         href: "/reports",
         icon: ChartNoAxesCombined,
         permission: "reports.view",
-      },
-      {
-        title: "Approvals",
-        href: "/approvals",
-        icon: ClipboardCheck,
       },
       {
         title: "Roles & Permissions",
