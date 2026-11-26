@@ -12,6 +12,8 @@ import {
   X,
   GitMerge,
   PackageCheck,
+  PackagePlus,
+  IndianRupee,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -42,13 +44,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { ApprovalNote, useNeedsApproval } from "@/features/approvals/approval-note";
-import { handledAsApproval } from "@/features/approvals/approval-requested";
 import { RequirePermission } from "@/features/auth/components/require-permission";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate, todayISO } from "@/features/fabric/lib/format";
 import { MergeItemsButton, MergeItemsDialog } from "@/features/production/components/item-tools";
+import { moneyText } from "@/features/production/lib/format";
 import { pieces } from "@/features/stitching/lib/format";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { ApiError } from "@/lib/api-client";
@@ -71,6 +72,7 @@ import {
   type MovementType,
   type StockItem,
 } from "./godown.api";
+import { ImportDetail, ImportDialog, ImportsTable } from "./imports";
 
 const count = (text: string | undefined) => (text?.trim() ? Number(text) : 0);
 
@@ -374,7 +376,6 @@ export function AdjustDialog({
 }) {
   const stock = useStockItems();
   const adjust = useAdjustStock();
-  const needsApproval = useNeedsApproval("adjustment");
   const [itemId, setItemId] = useState(articleId);
   const [size, setSize] = useState("");
   const [counted, setCounted] = useState("");
@@ -413,8 +414,6 @@ export function AdjustDialog({
       toast.success(`${item?.article.name} ${size.trim()}: ${current} → ${value}.`);
       onOpenChange(false);
     } catch (caught) {
-      if (handledAsApproval(caught, () => onOpenChange(false))) return;
-
       setError(caught instanceof ApiError ? caught.message : "Could not save the count.");
     }
   };
@@ -498,14 +497,13 @@ export function AdjustDialog({
               onChange={(e) => setReason(e.target.value)}
             />
           </Field>
-          <ApprovalNote kind="adjustment" />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
             <Button type="submit" disabled={adjust.isPending}>
               {adjust.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-              {needsApproval ? "Request correction" : "Save count"}
+              Save count
             </Button>
           </DialogFooter>
         </form>
@@ -525,7 +523,6 @@ function DispatchDetail({
 }) {
   const dispatch = useDispatch(id);
   const reverse = useReverseDispatch();
-  const needsApproval = useNeedsApproval("reversal");
   const [reversing, setReversing] = useState(false);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -539,8 +536,6 @@ function DispatchDetail({
       toast.success(`${data ? dispatchNumber(data.number) : "Dispatch"} reversed; pieces are back in stock.`);
       onOpenChange(false);
     } catch (caught) {
-      if (handledAsApproval(caught, () => onOpenChange(false))) return;
-
       setError(caught instanceof ApiError ? caught.message : "Could not reverse.");
     }
   };
@@ -587,7 +582,6 @@ function DispatchDetail({
                 <Field id="dispatch-reverse" label="Why reverse?" description="The pieces come back into stock.">
                   <Input id="dispatch-reverse" value={reason} onChange={(e) => setReason(e.target.value)} />
                 </Field>
-                <ApprovalNote kind="reversal" />
               </>
             ) : null}
           </div>
@@ -597,7 +591,7 @@ function DispatchDetail({
             reversing ? (
               <Button type="button" variant="destructive" disabled={reverse.isPending} onClick={() => void submit()}>
                 {reverse.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-                {needsApproval ? "Request reversal" : "Reverse dispatch"}
+                Reverse dispatch
               </Button>
             ) : (
               <Button type="button" variant="outline" onClick={() => setReversing(true)}>
@@ -617,9 +611,9 @@ function DispatchDetail({
 
 const fmt = (value: number) => value.toLocaleString("en-IN");
 
-function stockColumns(): DataColumn<StockItem>[] {
+function stockColumns(showMoney: boolean): DataColumn<StockItem>[] {
   const number = (
-    id: "lots" | "inProduction" | "toPack" | "packed" | "dispatched",
+    id: "lots" | "inProduction" | "toPack" | "packed" | "imported" | "dispatched",
     header: string,
     tone?: (item: StockItem) => string | false,
   ): DataColumn<StockItem> => ({
@@ -628,7 +622,7 @@ function stockColumns(): DataColumn<StockItem>[] {
     align: "right",
     sortable: true,
     filter: { type: "number" },
-    className: id === "lots" || id === "dispatched" ? "hidden lg:table-cell" : undefined,
+    className: id === "lots" || id === "dispatched" || id === "imported" ? "hidden lg:table-cell" : undefined,
     skeleton: { width: "w-10" },
     cell: (item) => (
       <span className={cn("tabular-nums", item[id] === 0 ? "text-muted-foreground" : tone?.(item))}>
@@ -662,6 +656,7 @@ function stockColumns(): DataColumn<StockItem>[] {
     number("inProduction", "In production", () => "text-info"),
     number("toPack", "To pack", () => "font-medium text-warning"),
     number("packed", "Packed"),
+    number("imported", "Imported"),
     {
       id: "balance",
       header: "In godown",
@@ -702,6 +697,31 @@ function stockColumns(): DataColumn<StockItem>[] {
       },
     },
     number("dispatched", "Dispatched"),
+    ...(showMoney
+      ? [
+          {
+            id: "value",
+            header: "Stock value",
+            align: "right" as const,
+            sortable: true,
+            filter: { type: "number" as const },
+            className: "hidden md:table-cell",
+            skeleton: { width: "w-16" },
+            cell: (item: StockItem) =>
+              item.value === null || item.balance === 0 ? (
+                <span className="text-muted-foreground">—</span>
+              ) : (
+                <span
+                  className="tabular-nums"
+                  title={item.provisional ? "At cost · provisional: a lot behind it is still open" : "At cost"}
+                >
+                  {moneyText(item.value)}
+                  {item.provisional ? <span className="text-muted-foreground">*</span> : null}
+                </span>
+              ),
+          },
+        ]
+      : []),
     {
       id: "lastMovement",
       header: "Last movement",
@@ -736,7 +756,9 @@ function StockTable({
   onAdjust: (articleId: string) => void;
 }) {
   const router = useRouter();
-  const columns = useMemo(() => stockColumns(), []);
+  const { data: user } = useCurrentUser();
+  const showMoney = hasPermission(user, "costing.view");
+  const columns = useMemo(() => stockColumns(showMoney), [showMoney]);
   const table = useDataTableState(columns, ["stock"]);
   const view = table.filters.stock ?? "";
   // Search, filters and sort run on the server, so the list and its export always agree.
@@ -1061,7 +1083,7 @@ function DispatchTable({ onOpen }: { onOpen: (id: string) => void }) {
   );
 }
 
-const TABS = ["stock", "movements", "dispatches"] as const;
+const TABS = ["stock", "movements", "dispatches", "imports"] as const;
 
 export function GodownPage() {
   const { data: user } = useCurrentUser();
@@ -1075,7 +1097,10 @@ export function GodownPage() {
     key: number;
   } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [importing, setImporting] = useState(0);
+  const [openImport, setOpenImport] = useState<string | null>(null);
   const canManage = hasPermission(user, "godown.manage");
+  const canImport = hasPermission(user, "godown.import");
   const canMerge = hasPermission(user, "production.manage");
   const close = (value: boolean) => (value ? undefined : setDialog(null));
 
@@ -1085,9 +1110,15 @@ export function GodownPage() {
         title="Godown"
         description="Every item and design with all its lots together: in production, to pack and in the godown. Open an item for its sizes and lots."
         actions={
-          canManage || canMerge ? (
+          canManage || canMerge || canImport ? (
             <>
               {canMerge ? <MergeItemsButton /> : null}
+              {canImport ? (
+                <Button variant="outline" onClick={() => setImporting(Date.now())}>
+                  <PackagePlus aria-hidden />
+                  Import items
+                </Button>
+              ) : null}
               {canManage ? (
                 <>
                   <Button
@@ -1115,7 +1146,14 @@ export function GodownPage() {
         }
       >
         <div className="grid gap-5">
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div
+            className={cn(
+              "grid grid-cols-2 gap-3",
+              overview?.totals.value !== null && overview?.totals.value !== undefined
+                ? "lg:grid-cols-5"
+                : "lg:grid-cols-4",
+            )}
+          >
             {summary ? (
               <>
                 <StatCard
@@ -1129,7 +1167,7 @@ export function GodownPage() {
                   label="In this month"
                   icon={ArrowDownToLine}
                   value={summary.inThisMonth.toLocaleString("en-IN")}
-                  context="Packed into the godown"
+                  context="Packed and imported into the godown"
                   tone="success"
                   onClick={() => setFilters({ tab: "movements" })}
                 />
@@ -1148,6 +1186,15 @@ export function GodownPage() {
                   tone={overview?.totals.toPack ? "warning" : "default"}
                   href="/packing"
                 />
+                {overview?.totals.value !== null && overview?.totals.value !== undefined ? (
+                  <StatCard
+                    label="Stock value"
+                    icon={IndianRupee}
+                    value={moneyText(overview.totals.value)}
+                    context="At cost: lot cost per piece, import bill rate"
+                    href="/reports?report=finished-goods"
+                  />
+                ) : null}
               </>
             ) : (
               Array.from({ length: 4 }, (_, index) => <StatCardSkeleton key={index} />)
@@ -1159,6 +1206,7 @@ export function GodownPage() {
               <TabsTrigger value="stock">Items</TabsTrigger>
               <TabsTrigger value="movements">In & out</TabsTrigger>
               <TabsTrigger value="dispatches">Dispatches</TabsTrigger>
+              <TabsTrigger value="imports">Imports</TabsTrigger>
             </TabsList>
           </Tabs>
           {tab === "stock" ? (
@@ -1169,12 +1217,27 @@ export function GodownPage() {
             />
           ) : tab === "movements" ? (
             <MovementsTable />
+          ) : tab === "imports" ? (
+            <ImportsTable canImport={canImport} onImport={() => setImporting(Date.now())} onOpen={setOpenImport} />
           ) : (
             <DispatchTable onOpen={setOpen} />
           )}
         </div>
         {dialog?.kind === "dispatch" ? (
           <DispatchDialog key={dialog.key} articleId={dialog.articleId} onOpenChange={close} />
+        ) : null}
+        {importing ? (
+          <ImportDialog
+            key={importing}
+            onOpenChange={(value) => (value ? undefined : setImporting(0))}
+            onDone={(id) => {
+              setFilters({ tab: "imports" });
+              setOpenImport(id);
+            }}
+          />
+        ) : null}
+        {openImport ? (
+          <ImportDetail id={openImport} onOpenChange={(value) => (value ? undefined : setOpenImport(null))} />
         ) : null}
         {dialog?.kind === "adjust" ? (
           <AdjustDialog key={dialog.key} articleId={dialog.articleId} onOpenChange={close} />

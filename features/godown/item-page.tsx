@@ -1,6 +1,15 @@
 "use client";
 
-import { ArrowLeft, Boxes, Layers, PackageCheck, Scissors, Truck, Warehouse } from "lucide-react";
+import {
+  Boxes,
+  IndianRupee,
+  Layers,
+  PackageCheck,
+  PackagePlus,
+  Scissors,
+  Truck,
+  Warehouse,
+} from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
@@ -16,10 +25,12 @@ import { RequirePermission } from "@/features/auth/components/require-permission
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate } from "@/features/fabric/lib/format";
+import { moneyText } from "@/features/production/lib/format";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { cn } from "@/lib/utils";
 
 import { AdjustDialog, DispatchDialog, MovementsTable } from "./godown-page";
+import { ImportDialog } from "./imports";
 import { useFinishedLots, useStockItem, type FinishedLot, type LotStage, type StockItem } from "./godown.api";
 
 const STAGE: Record<LotStage, { label: string; tone: StatusTone }> = {
@@ -181,6 +192,11 @@ function SizeGrid({ item }: { item: StockItem }) {
           <span className="text-[11px] text-muted-foreground tabular-nums">
             {n(size.in)} in · {n(size.out)} out
           </span>
+          {size.avgCost !== null && size.balance > 0 ? (
+            <span className="text-[11px] tabular-nums" title="Cost per piece × pieces in stock">
+              {moneyText(size.avgCost)}/pc · <span className="font-medium">{moneyText(size.value)}</span>
+            </span>
+          ) : null}
         </li>
       ))}
     </ul>
@@ -196,8 +212,9 @@ export function GodownItemPage() {
   const item = useStockItem(articleId);
   const { filters, setFilters } = useUrlFilters(["view"]);
   const tab = (TABS as readonly string[]).includes(filters.view ?? "") ? filters.view! : "lots";
-  const [dialog, setDialog] = useState<{ kind: "dispatch" | "adjust"; key: number } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: "dispatch" | "adjust" | "import"; key: number } | null>(null);
   const canManage = hasPermission(user, "godown.manage");
+  const canImport = hasPermission(user, "godown.import");
   const data = item.data;
   const close = (open: boolean) => (open ? undefined : setDialog(null));
 
@@ -205,6 +222,7 @@ export function GodownItemPage() {
     <RequirePermission permission="godown.view" title="Godown">
       <Page
         title={data?.article.name ?? (item.isLoading ? "Item" : "Item not found")}
+        back={{ href: "/godown", label: "Back to the godown" }}
         description={
           data ? (
             <>
@@ -214,10 +232,12 @@ export function GodownItemPage() {
         }
         actions={
           <>
-            <Button variant="ghost" render={<Link href="/godown" />} nativeButton={false}>
-              <ArrowLeft aria-hidden />
-              All items
-            </Button>
+            {canImport && data ? (
+              <Button variant="outline" onClick={() => setDialog({ kind: "import", key: Date.now() })}>
+                <PackagePlus aria-hidden />
+                Buy more
+              </Button>
+            ) : null}
             {canManage && data ? (
               <>
                 <Button variant="outline" onClick={() => setDialog({ kind: "adjust", key: Date.now() })}>
@@ -255,12 +275,16 @@ export function GodownItemPage() {
           </div>
         ) : (
           <div className="grid gap-5">
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+            <div className={cn("grid grid-cols-2 gap-3", data.value !== null ? "lg:grid-cols-6" : "lg:grid-cols-5")}>
               <StatCard
                 label="In godown"
                 icon={Warehouse}
                 value={n(data.balance)}
-                context={`${data.sizes.filter((size) => size.balance > 0).length} sizes in stock`}
+                context={
+                  data.imported > 0
+                    ? `${n(data.packed)} made · ${n(data.imported)} bought in`
+                    : `${data.sizes.filter((size) => size.balance > 0).length} sizes in stock`
+                }
                 tone="success"
               />
               <StatCard
@@ -286,6 +310,21 @@ export function GodownItemPage() {
                 context={data.reject ? `${n(data.reject)} rejected` : undefined}
                 href="/godown?tab=dispatches"
               />
+              {data.value !== null ? (
+                <StatCard
+                  label="Stock value"
+                  icon={IndianRupee}
+                  value={moneyText(data.value)}
+                  context={
+                    data.unvalued > 0
+                      ? `${n(data.unvalued)} pcs have no cost yet`
+                      : data.provisional
+                        ? "At cost · provisional (a lot is open)"
+                        : "At cost"
+                  }
+                  tone={data.unvalued > 0 ? "warning" : "default"}
+                />
+              ) : null}
             </div>
 
             <section className="grid gap-3" aria-labelledby="item-sizes">
@@ -310,6 +349,14 @@ export function GodownItemPage() {
         ) : null}
         {dialog?.kind === "adjust" ? (
           <AdjustDialog key={dialog.key} articleId={articleId} onOpenChange={close} />
+        ) : null}
+        {dialog?.kind === "import" && data ? (
+          <ImportDialog
+            key={dialog.key}
+            item={data.article.name}
+            onOpenChange={close}
+            onDone={() => setFilters({ view: "movements" })}
+          />
         ) : null}
       </Page>
     </RequirePermission>
