@@ -268,6 +268,9 @@ test("items made from wastage: listed item by item, each a lot issued to a karig
   await page.getByRole("button", { name: "Make from wastage" }).first().click();
   const form = page.getByRole("dialog", { name: "Make from wastage" });
   await expect(form).not.toContainText(/fabric|kg/i);
+  const itemBox = await form.locator('[id^="wastage-item-"]').first().boundingBox();
+  const rateBox = await form.getByLabel("Rate per piece, item 1").boundingBox();
+  expect(itemBox && rateBox && Math.abs(itemBox.y - rateBox.y) < 3 && itemBox.x + itemBox.width <= rateBox.x).toBe(true);
 
   const item = async (card: number, name: string) => {
     await form.locator('[id^="wastage-item-"]').nth(card).click();
@@ -277,6 +280,7 @@ test("items made from wastage: listed item by item, each a lot issued to a karig
 
   // Item 1: chosen once, its sizes under it; Enter on the last pieces box adds the next size.
   await item(0, "Rib Baby Set");
+  await form.getByLabel("Rate per piece, item 1").fill("12.50");
   await form.getByLabel("Size, item 1 row 1", { exact: true }).fill("20");
   await form.getByLabel("Pieces, item 1 row 1", { exact: true }).fill("6");
   await form.getByLabel("Size, item 1 row 2", { exact: true }).fill("22");
@@ -288,6 +292,7 @@ test("items made from wastage: listed item by item, each a lot issued to a karig
   // Item 2 in its own card.
   await form.getByRole("button", { name: "Add another item" }).click();
   await item(1, "Rib Kattu");
+  await form.getByLabel("Rate per piece, item 2").fill("8");
   await form.getByLabel("Size, item 2 row 1", { exact: true }).fill("M");
   await form.getByLabel("Pieces, item 2 row 1", { exact: true }).fill("3");
   await expect(form).toContainText("13 pcs of 2 items to make");
@@ -295,7 +300,10 @@ test("items made from wastage: listed item by item, each a lot issued to a karig
   await form.locator("#wastage-team").click();
   await page.getByRole("radio", { name: /^Karigars/ }).click();
   await page.getByRole("option", { name: /Wafa Tailor/ }).click();
+  const saved = page.waitForResponse((response) => response.url().endsWith("/wastage/entries") && response.request().method() === "POST");
   await form.getByRole("button", { name: "Make items" }).click();
+  const savedBody = await (await saved).json();
+  expect(savedBody.data.entries.map((entry: { issue: { rate: string } }) => entry.issue.rate)).toEqual(["12.50", "8.00"]);
   await expect(page.getByText(/13 pcs of 2 items made \(W-\d{4}, W-\d{4}\), issued to Wafa Tailor/)).toBeVisible();
 
   const entry = page.getByRole("dialog", { name: /WU-\d{4} · Rib Baby Set/ });
@@ -303,6 +311,8 @@ test("items made from wastage: listed item by item, each a lot issued to a karig
   const lotNumber = /lot (W-\d{4})/.exec((await entry.textContent()) ?? "")![1]!;
 
   await entry.getByRole("button", { name: "Close" }).last().click();
+  // Limit the summary to this test's worker; earlier flows may have made other items.
+  await page.getByLabel("Search items made from wastage").fill("Wafa Tailor");
   await expect(page.getByRole("row", { name: /Rib Kattu/ })).toContainText("3 pcs");
   await expect(page.getByText("13 pcs of 2 items made from wastage")).toBeVisible();
 
@@ -318,4 +328,15 @@ test("items made from wastage: listed item by item, each a lot issued to a karig
   await page.getByRole("tab", { name: "Issues" }).click();
   await page.getByLabel("Search stitching issues").fill(lotNumber);
   await expect(page.getByRole("row", { name: new RegExp(lotNumber) })).toContainText("Reversed");
+
+  const secondLot = savedBody.data.entries[1].lot.lotNumber as string;
+  await page.getByLabel("Search stitching issues").fill(secondLot);
+  await page.getByRole("row", { name: new RegExp(secondLot) }).click();
+  const sheet = page.getByRole("dialog").filter({ hasText: "Receive pieces" });
+  await sheet.getByRole("button", { name: "Receive pieces" }).click();
+  const receive = page.getByRole("dialog", { name: "Receive from Wafa Tailor" });
+  await receive.getByLabel("Good, Size M").fill("3");
+  await expect(receive.getByText("Rs 24.00").first()).toBeVisible();
+  await receive.getByRole("button", { name: "Record receipt" }).click();
+  await expect(page.getByText(/SR-\d{4}: 3 pcs Good/)).toBeVisible();
 });

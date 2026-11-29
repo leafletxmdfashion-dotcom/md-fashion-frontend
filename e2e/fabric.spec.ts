@@ -7,6 +7,13 @@ test("add purchase by fabric name, adjustment, ledger and reversal work end to e
   await login(page, "owner@garment.test");
   await expect(page).toHaveURL(/\/dashboard$/);
 
+  // Earlier browser flows can legitimately have posted stock in the current season.
+  await page.goto("/fabric/ledger");
+  const beforeLedger = page.getByLabel("Ledger summary");
+  await expect(beforeLedger).toHaveAttribute("aria-busy", "false");
+  const beforeSummary = await beforeLedger.innerText();
+  const beforeReceived = Number((/Received\s*\+([\d,]+(?:\.\d+)?)\s*kg/i.exec(beforeSummary)?.[1] ?? "0").replaceAll(",", ""));
+
   // A first purchase names a new fabric: it is created with a generated code.
   await page.goto("/fabric/purchases");
   await page.getByRole("button", { name: "Add purchase" }).first().click();
@@ -75,7 +82,7 @@ test("add purchase by fabric name, adjustment, ledger and reversal work end to e
   await page.goto("/fabric/ledger");
   const allStats = page.getByLabel("Ledger summary");
   await expect(allStats).toContainText("Movements");
-  await expect(allStats).toContainText("+160 kg");
+  await expect(allStats).toContainText(`+${(beforeReceived + 160).toLocaleString("en-US")} kg`);
   await expect(allStats).toContainText("−10 kg");
 
   // Reverse the second purchase from the register.

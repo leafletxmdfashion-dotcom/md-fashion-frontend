@@ -41,12 +41,16 @@ export type { DataColumn } from "./types";
 export function useDataTableState<T>(columns: DataColumn<T>[], extraKeys: readonly string[] = []) {
   const keys = ["q", "sort", "dir", ...extraKeys, ...columns.flatMap(filterKeys)];
   const url = useUrlFilters(keys);
-  const range = useSeason()?.range;
+  const season = useSeason();
+  const range = season?.range;
   const { q, sort, dir, ...rest } = url.filters;
   const params: Record<string, string> = Object.fromEntries(Object.entries(rest).filter(([, value]) => value));
   const dated = columns.find((column) => column.season && column.filter?.type === "date");
 
   // The list keeps to the season shown, inside any dates the user picked (sent, not shown as a filter).
+  // In the open season, unfinished work from before it is carried in, unless the user picked a From.
+  if (dated?.carried && range && !season?.archive && !params[`${dated.id}From`]) params.carried = "1";
+  if (dated && season?.season) params.seasonId = season.season.id;
   if (dated && range) Object.assign(params, seasonDates(dated.id, params, range));
   if (q) params.search = q;
   if (sort) {

@@ -24,6 +24,8 @@ export interface DataColumn<T> {
   hideable?: boolean;
   /** A date column that places the row in a season: the list keeps to the season being shown. */
   season?: boolean;
+  /** With `season`: in the open season, also list rows from before it whose work is still open. */
+  carried?: boolean;
 }
 
 /** Query-string keys a column's filter uses; mirrors md_backend/src/lib/list-query.ts. */

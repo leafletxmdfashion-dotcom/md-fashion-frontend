@@ -446,13 +446,23 @@ function TeamCard({ team, canManage, onEdit }: { team: Team; canManage: boolean;
 
       <div className="flex items-center justify-between gap-3 border-t pt-3 text-[13px]">
         {team.kind === "JOGADI" ? (
-          <Link href={`/stitching?team=${team.id}`} className="text-link hover:underline">
+          <Button
+            variant="outline"
+            size="sm"
+            render={<Link href={`/stitching?team=${team.id}`} />}
+            nativeButton={false}
+          >
             <span className="font-semibold tabular-nums">{n(team.piecesHeld)}</span> pcs with team
-          </Link>
+          </Button>
         ) : (
-          <Link href={`/packing?tab=entries&teamId=${team.id}`} className="text-link hover:underline">
+          <Button
+            variant="outline"
+            size="sm"
+            render={<Link href={`/packing?tab=entries&teamId=${team.id}`} />}
+            nativeButton={false}
+          >
             <span className="font-semibold tabular-nums">{n(team.packedThisMonth)}</span> pcs packed this month
-          </Link>
+          </Button>
         )}
         {canManage ? (
           <Button variant="ghost" size="sm" onClick={onEdit} aria-label={`Edit ${team.name}`}>

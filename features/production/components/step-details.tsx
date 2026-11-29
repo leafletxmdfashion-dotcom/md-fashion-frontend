@@ -8,6 +8,7 @@ import { Field, fieldProps } from "@/components/form/field";
 import { SuggestInput } from "@/components/form/suggest-input";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Button } from "@/components/ui/button";
 import { FabricCombobox } from "@/features/fabric/components/fabric-combobox";
 import { InwardFormDialog } from "@/features/fabric/components/inward-form-dialog";
 import { useNextLotNumber } from "@/features/settings/settings.api";
@@ -147,15 +148,16 @@ export function StepDetails({
           description={lotHint}
           action={
             !locked && !lotNumber.trim() && suggestedLot.data ? (
-              <button
+              <Button
                 type="button"
-                className="text-xs font-medium text-link hover:underline"
+                variant="outline"
+                size="xs"
                 onClick={() =>
                   form.setValue("lotNumber", suggestedLot.data!, { shouldDirty: true, shouldValidate: true })
                 }
               >
                 Use {suggestedLot.data}
-              </button>
+              </Button>
             ) : null
           }
         >

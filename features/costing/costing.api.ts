@@ -128,10 +128,10 @@ export const useCostOverview = (params: Params) =>
     placeholderData: keepPreviousData,
   });
 
-export const useCostSheet = (id: string | undefined) =>
+export const useCostSheet = (id: string | undefined, seasonId?: string) =>
   useQuery({
-    queryKey: keys.sheet(id ?? ""),
-    queryFn: ({ signal }) => unwrap(api.get<ApiSuccess<CostSheet>>(`/costing/lots/${id}`, { signal })),
+    queryKey: seasonId ? [...keys.sheet(id ?? ""), seasonId] : keys.sheet(id ?? ""),
+    queryFn: ({ signal }) => unwrap(api.get<ApiSuccess<CostSheet>>(`/costing/lots/${id}`, { signal, params: seasonId ? { seasonId } : undefined })),
     enabled: Boolean(id),
   });
 

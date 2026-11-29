@@ -7,6 +7,7 @@ import { useState } from "react";
 import { DataTable, useDataTableState, type DataColumn } from "@/components/data-table/data-table";
 import { Page } from "@/components/page-header";
 import { StatCard, StatCardSkeleton } from "@/components/stat-card";
+import { useSeason } from "@/features/seasons/season-context";
 import { StatusChip } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
@@ -19,6 +20,7 @@ import { formatDate } from "@/features/fabric/lib/format";
 import { moneyText } from "@/features/production/lib/format";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { cn } from "@/lib/utils";
+import { CarriedChip } from "@/features/seasons/carried-chip";
 
 import { useIssues, useLotBalance, useRework, useTeams } from "../hooks/use-stitching";
 import { issueNumber } from "../lib/format";
@@ -36,8 +38,14 @@ const COLUMNS: DataColumn<IssueListItem>[] = [
     sortable: true,
     filter: { type: "date" },
     season: true,
+    carried: true,
     skeleton: { width: "w-20" },
-    cell: (issue) => <span className="whitespace-nowrap text-muted-foreground">{formatDate(issue.date)}</span>,
+    cell: (issue) => (
+      <>
+        <span className="block whitespace-nowrap text-muted-foreground">{formatDate(issue.date)}</span>
+        <CarriedChip date={issue.date} />
+      </>
+    ),
   },
   {
     id: "number",
@@ -211,6 +219,7 @@ function IssuesView({
   onOpen: (issueId: string) => void;
 }) {
   const { data: user } = useCurrentUser();
+  const archive = Boolean(useSeason()?.archive);
   const table = useDataTableState(COLUMNS, ["team", "lotId", "ratePending"]);
   const { team, lotId, ...columnParams } = table.params;
   const params = { ...columnParams, teamId: team, lotId };
@@ -243,31 +252,31 @@ function IssuesView({
         ) : (
           <div className="grid gap-3 sm:grid-cols-3">
             <StatCard
-              label="With teams"
+              label={archive ? "With teams at season close" : "With teams"}
               icon={Shirt}
               value={data.summary.wip.toLocaleString("en-IN")}
               context={`pieces in ${data.summary.open} open issue${data.summary.open === 1 ? "" : "s"}`}
               onClick={() => table.setFilters({ status: "open" })}
             />
-            <StatCard
+            {!archive ? <StatCard
               label="Rework pending"
               icon={RotateCcw}
               value={(rework.data?.pending ?? 0).toLocaleString("en-IN")}
               tone={(rework.data?.pending ?? 0) > 0 ? "warning" : "default"}
               context="pieces to fix"
               href="/rework"
-            />
-            <StatCard
+            /> : null}
+            {!archive ? <StatCard
               label="Jogadi teams"
               icon={UsersRound}
               value={String(teams.data?.filter((item) => item.active).length ?? 0)}
               context="active"
               href="/teams?kind=JOGADI"
-            />
+            /> : null}
           </div>
         )}
 
-        {lotId ? <LotBalancePanel lotId={lotId} onClear={() => table.setFilters({ lotId: "" })} /> : null}
+        {lotId && !archive ? <LotBalancePanel lotId={lotId} onClear={() => table.setFilters({ lotId: "" })} /> : null}
 
         <DataTable
           id="stitching-issues"
@@ -324,7 +333,7 @@ function IssuesView({
               : []),
           ]}
           toolbarEnd={
-            data && (data.summary.ratePending > 0 || ratePendingOnly) ? (
+            !archive && data && (data.summary.ratePending > 0 || ratePendingOnly) ? (
               <Button
                 variant={ratePendingOnly ? "secondary" : "outline"}
                 aria-pressed={ratePendingOnly}
@@ -343,13 +352,13 @@ function IssuesView({
           onRowClick={(issue) => onOpen(issue.id)}
           rowActions={(issue) => (
             <>
-              <DropdownMenuItem onClick={() => onOpen(issue.id)}>View and receive</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => table.setFilters({ lotId: issue.lot.id })}>
+              <DropdownMenuItem onClick={() => onOpen(issue.id)}>{archive ? "View issue" : "View and receive"}</DropdownMenuItem>
+              {!archive ? <DropdownMenuItem onClick={() => table.setFilters({ lotId: issue.lot.id })}>
                 Show where {issue.lot.lotNumber}&apos;s pieces are
-              </DropdownMenuItem>
-              <DropdownMenuItem render={<Link href={`/rework?q=${encodeURIComponent(issue.lot.lotNumber)}`} />}>
+              </DropdownMenuItem> : null}
+              {!archive ? <DropdownMenuItem render={<Link href={`/rework?q=${encodeURIComponent(issue.lot.lotNumber)}`} />}>
                 Rework of {issue.lot.lotNumber}
-              </DropdownMenuItem>
+              </DropdownMenuItem> : null}
             </>
           )}
         />

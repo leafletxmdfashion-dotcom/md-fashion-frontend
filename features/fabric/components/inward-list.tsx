@@ -12,6 +12,7 @@ import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
 import { cn } from "@/lib/utils";
+import { CarriedChip } from "@/features/seasons/carried-chip";
 
 import { useFabricOptions, useInwards } from "../hooks/use-fabric";
 import { formatDate, formatMoney, formatQty, inwardNumber, UNIT_LABEL } from "../lib/format";
@@ -32,8 +33,14 @@ const COLUMNS: DataColumn<Inward>[] = [
     sortable: true,
     filter: { type: "date" },
     season: true,
+    carried: true,
     skeleton: { width: "w-20" },
-    cell: (inward) => <span className="whitespace-nowrap text-muted-foreground">{formatDate(inward.inwardDate)}</span>,
+    cell: (inward) => (
+      <>
+        <span className="block whitespace-nowrap text-muted-foreground">{formatDate(inward.inwardDate)}</span>
+        <CarriedChip date={inward.inwardDate} />
+      </>
+    ),
   },
   {
     id: "number",

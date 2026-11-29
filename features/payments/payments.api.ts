@@ -61,6 +61,8 @@ export interface PeoplePage {
 export interface PersonAccount {
   person: { id: string; number: number; name: string; phone: string | null; category: string; active: boolean } | null;
   summary: Totals | null;
+  /** Asked with a period (a season): what it opened with, what happened in it, and the balance at its end. */
+  period?: (Totals & { from: string; to: string; opening: string; change: string }) | null;
 }
 
 export interface LedgerEntry {
@@ -163,10 +165,17 @@ function listQuery<T>(key: readonly unknown[], url: string, filters: ListFilters
 export const usePeople = (filters: ListFilters, enabled = true) =>
   useQuery(listQuery<PeoplePage>(["payments", "people", filters], "/payments/people", filters, enabled));
 
-export const usePersonAccount = (id: string | undefined) =>
+/** `range`: a season's dates, for that season's figures and the balance it opened with. */
+export const usePersonAccount = (id: string | undefined, range?: { from: string; to: string; seasonId?: string } | null) =>
   useQuery({
-    queryKey: ["payments", "person", id ?? ""],
-    queryFn: ({ signal }) => unwrap(api.get<ApiSuccess<PersonAccount>>(`/payments/people/${id}`, { signal })),
+    queryKey: ["payments", "person", id ?? "", range?.from ?? "", range?.to ?? "", range?.seasonId ?? ""],
+    queryFn: ({ signal }) =>
+      unwrap(
+        api.get<ApiSuccess<PersonAccount>>(`/payments/people/${id}`, {
+          signal,
+          ...(range ? { params: range } : {}),
+        }),
+      ),
     enabled: Boolean(id),
   });
 

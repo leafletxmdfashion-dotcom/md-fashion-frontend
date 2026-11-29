@@ -1,6 +1,18 @@
 "use client";
 
-import { ArrowLeft, HandCoins, Loader2, Plus, Scale, TrendingDown, TrendingUp, Users, Wallet } from "lucide-react";
+import {
+  ArrowLeft,
+  HandCoins,
+  History,
+  Layers,
+  Loader2,
+  Plus,
+  Scale,
+  TrendingDown,
+  TrendingUp,
+  Users,
+  Wallet,
+} from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -32,7 +44,7 @@ import { hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate, todayISO } from "@/features/fabric/lib/format";
 import { useKarigarOptions } from "@/features/production/hooks/use-production";
 import { CATEGORY_LABEL, karigarCode, moneyText } from "@/features/production/lib/format";
-import { useSeasonAsOf } from "@/features/seasons/season-context";
+import { useSeason, useSeasonAsOf } from "@/features/seasons/season-context";
 import type { KarigarCategory } from "@/features/production/types/production.types";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { ApiError } from "@/lib/api-client";
@@ -557,8 +569,13 @@ function PersonView({
   onRecord: (type: ManualType) => void;
   onReverse: (entry: LedgerEntry) => void;
 }) {
-  const account = usePersonAccount(id);
+  const view = useSeason();
+  // A season shown (not "All seasons"): that season's figures, and the balance it opened with.
+  const range = view?.season && !view.all && view.range ? { ...view.range, seasonId: view.season.id } : null;
+  const account = usePersonAccount(id, range);
   const person = account.data?.person;
+  const period = range ? account.data?.period : null;
+  const opening = Number(period?.opening ?? 0);
 
   return (
     <div className="grid gap-5">
@@ -600,7 +617,28 @@ function PersonView({
           </div>
         ) : null}
       </div>
-      <AccountCards totals={account.data?.summary} />
+      <AccountCards totals={range ? period : account.data?.summary} scope={range ? view?.season?.name : undefined} />
+      {period && opening !== 0 ? (
+        <div
+          role="note"
+          className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-info/25 bg-info-soft/60 px-4 py-3 text-[13px]"
+        >
+          <History className="size-4 shrink-0 text-info" aria-hidden />
+          <p className="min-w-0 flex-1">
+            <span className="font-semibold">
+              Brought forward: {moneyText(Math.abs(opening))} {opening > 0 ? "to pay" : "to receive"}
+            </span>{" "}
+            <span className="text-muted-foreground">
+              from before {view?.season?.name} ({formatDate(period.from)}). It is in the balance above; its entries are in
+              earlier seasons, so the list below shows only {view?.season?.name}.
+            </span>
+          </p>
+          <Button size="sm" variant="outline" onClick={() => view?.choose("all")}>
+            <Layers aria-hidden />
+            Show all seasons
+          </Button>
+        </div>
+      ) : null}
       <LedgerTable
         id="payments-person-ledger"
         useEntries={useLedger}

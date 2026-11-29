@@ -374,9 +374,15 @@ function AccessSheet({
                       {row.reason ? `: ${row.reason}` : ""}
                     </p>
                   ))}
-                  <Link href={`/audit-log?target=${data.person.id}`} className="text-link hover:underline">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="w-fit"
+                    render={<Link href={`/audit-log?target=${data.person.id}`} />}
+                    nativeButton={false}
+                  >
                     Full history in the audit log
-                  </Link>
+                  </Button>
                 </section>
               ) : null}
             </div>

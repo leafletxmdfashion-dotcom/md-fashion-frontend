@@ -44,6 +44,7 @@ import { hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate, todayISO } from "@/features/fabric/lib/format";
 import { useKarigarOptions } from "@/features/production/hooks/use-production";
 import { moneyText } from "@/features/production/lib/format";
+import { useSeason } from "@/features/seasons/season-context";
 import { AssigneePicker, type Assignee } from "@/features/stitching/components/assignee-picker";
 import { RateHistory, SetRateForm } from "@/features/stitching/components/set-rate-form";
 import { useTeams } from "@/features/stitching/hooks/use-stitching";
@@ -399,7 +400,8 @@ function EntryDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { data: user } = useCurrentUser();
-  const entry = usePackingEntry(id);
+  const season = useSeason();
+  const entry = usePackingEntry(id, season?.archive ? season.season?.id : undefined);
   const reverse = useReversePacking();
   const setRate = useSetPackingRate();
   const [rating, setRating] = useState(false);
@@ -1054,18 +1056,21 @@ function staffColumns(showMoney: boolean): DataColumn<PackerRow>[] {
 }
 
 function StaffTable({ showMoney }: { showMoney: boolean }) {
+  const season = useSeason();
+  const archive = Boolean(season?.archive && season.range && season.season);
   const columns = useMemo(() => staffColumns(showMoney), [showMoney]);
   const table = useDataTableState(columns, ["period", "from", "to"]);
   const period: Period = PERIODS.some((item) => item.value === table.filters.period)
     ? (table.filters.period as Period)
     : "month";
-  const range =
+  const range = archive ? season!.range! :
     period === "custom" ? { from: table.filters.from ?? "", to: table.filters.to ?? "" } : periodRange(period);
   // The server adds up each packer's work in the period, then searches, filters and sorts.
   const columnParams = Object.fromEntries(
     Object.entries(table.params).filter(([key]) => !["period", "from", "to"].includes(key)),
   );
-  const params = { ...columnParams, dateFrom: range.from || undefined, dateTo: range.to || undefined };
+  const params = { ...columnParams, dateFrom: range.from || undefined, dateTo: range.to || undefined,
+    ...(archive ? { seasonId: season!.season!.id } : {}) };
   const staff = usePackers({ ...params, page: table.page, pageSize: table.pageSize });
 
   return (
@@ -1092,7 +1097,7 @@ function StaffTable({ showMoney }: { showMoney: boolean }) {
       }}
       toolbarStart={
         <div className="flex flex-wrap items-center gap-2">
-          <Select
+          {archive ? <span className="text-sm text-muted-foreground">Selected season</span> : <Select
             items={PERIODS.map((item) => ({
               value: item.value,
               label: item.label,
@@ -1110,8 +1115,8 @@ function StaffTable({ showMoney }: { showMoney: boolean }) {
                 </SelectItem>
               ))}
             </SelectContent>
-          </Select>
-          {period === "custom" ? (
+          </Select>}
+          {!archive && period === "custom" ? (
             <>
               <Input
                 type="date"
@@ -1142,8 +1147,11 @@ const TABS = ["queue", "entries", "staff", "sizes"] as const;
 
 export function PackingPage() {
   const { data: user } = useCurrentUser();
+  const season = useSeason();
+  const archive = Boolean(season?.archive);
   const { filters, resetTo: setFilters } = useUrlFilters(["tab"]);
-  const tab = (TABS as readonly string[]).includes(filters.tab ?? "") ? filters.tab! : "queue";
+  const requestedTab = (TABS as readonly string[]).includes(filters.tab ?? "") ? filters.tab! : "queue";
+  const tab = archive && requestedTab === "queue" ? "entries" : requestedTab;
   const summary = usePackingSummary();
   const [packing, setPacking] = useState<{ lotId: string; key: number } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -1166,7 +1174,7 @@ export function PackingPage() {
         }
       >
         <div className="grid gap-5">
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {!archive ? <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {data ? (
               <>
                 <StatCard
@@ -1206,11 +1214,11 @@ export function PackingPage() {
             ) : (
               Array.from({ length: 4 }, (_, index) => <StatCardSkeleton key={index} />)
             )}
-          </div>
+          </div> : <p className="rounded-lg border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">Showing packing activity for this season. The current packing queue is available in the current season.</p>}
 
           <Tabs value={tab} onValueChange={(value) => setFilters({ tab: value === "queue" ? "" : String(value) })}>
             <TabsList>
-              <TabsTrigger value="queue">To pack</TabsTrigger>
+              {!archive ? <TabsTrigger value="queue">To pack</TabsTrigger> : null}
               <TabsTrigger value="entries">Packing entries</TabsTrigger>
               <TabsTrigger value="staff">By team</TabsTrigger>
               <TabsTrigger value="sizes">By item & size</TabsTrigger>

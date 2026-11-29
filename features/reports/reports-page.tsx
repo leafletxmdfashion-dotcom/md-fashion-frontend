@@ -287,6 +287,7 @@ function ReportView({ meta, reports }: { meta: ReportMeta; reports: ReportMeta[]
   const period = seasonRange && from === seasonRange.from && to === seasonRange.to ? "season" : presetOf(from, to);
   const params: Record<string, string> = {
     ...(meta.dated ? { from, to } : {}),
+    ...(meta.dated && season?.season && (period === "season" || season.archive) ? { seasonId: season.season.id } : {}),
     ...(meta.byLot && url.filters.lot ? { lotId: url.filters.lot } : {}),
   };
   const report = useQuery({

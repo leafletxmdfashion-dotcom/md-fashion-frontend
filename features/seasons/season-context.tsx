@@ -115,8 +115,8 @@ export function useSeason(): SeasonView | null {
  * For stock and balance screens: in a past season, read them as at its last day (asOf) with
  * period figures from its first (from). Empty otherwise: today's figures.
  */
-export function useSeasonAsOf(): { asOf?: string; from?: string } {
+export function useSeasonAsOf(): { asOf?: string; from?: string; seasonId?: string } {
   const view = useSeason();
 
-  return view?.archive && view.range ? { asOf: view.range.to, from: view.range.from } : {};
+  return view?.archive && view.range && view.season ? { asOf: view.range.to, from: view.range.from, seasonId: view.season.id } : {};
 }

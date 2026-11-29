@@ -11,6 +11,7 @@ import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate } from "@/features/fabric/lib/format";
+import { CarriedChip } from "@/features/seasons/carried-chip";
 
 import { useBatches, useLots } from "../hooks/use-production";
 import { BATCH_STATUS, bothUnits, cutNumber, kgText } from "../lib/format";
@@ -32,8 +33,14 @@ const BATCH_COLUMNS: DataColumn<BatchListItem>[] = [
     sortable: true,
     filter: { type: "date" },
     season: true,
+    carried: true,
     skeleton: { width: "w-20" },
-    cell: (batch) => <span className="whitespace-nowrap text-muted-foreground">{formatDate(batch.cuttingDate)}</span>,
+    cell: (batch) => (
+      <>
+        <span className="block whitespace-nowrap text-muted-foreground">{formatDate(batch.cuttingDate)}</span>
+        <CarriedChip date={batch.cuttingDate} />
+      </>
+    ),
   },
   {
     id: "number",

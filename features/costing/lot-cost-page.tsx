@@ -2,6 +2,7 @@
 
 import {
   AlertTriangle,
+  ArrowRight,
   Calculator,
   CheckCircle2,
   IndianRupee,
@@ -11,9 +12,10 @@ import {
   PackageCheck,
   Plus,
   Trash2,
-  XCircle,
 } from "lucide-react";
+import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useSeason } from "@/features/seasons/season-context";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -49,7 +51,7 @@ import { moneyText } from "@/features/production/lib/format";
 import { ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 
-import { CostBreakdown, ShareBars } from "./cost-charts";
+import { CostBreakdown, SERIES, ShareBars } from "./cost-charts";
 import { Panel, STATUS } from "./costing-page";
 import {
   MANUAL_COST_KINDS,
@@ -327,12 +329,37 @@ function CompletionPanel({
   sheet,
   canDecide,
   onReopen,
+  canViewStitching,
+  canViewPacking,
+  canViewProduction,
+  canViewPayments,
 }: {
   sheet: CostSheet;
   canDecide: boolean;
   onReopen: () => void;
+  canViewStitching: boolean;
+  canViewPacking: boolean;
+  canViewProduction: boolean;
+  canViewPayments: boolean;
 }) {
   const { lot, completion } = sheet;
+  const blockerActions = (blocker: string) => {
+    if (blocker.includes("still in rework") && canViewStitching) return [{ href: "/rework", label: "Open rework" }];
+    if (blocker.includes("still with Jogadi") && canViewStitching)
+      return [{ href: "/stitching", label: "Open stitching" }];
+    if (blocker.includes("cutting is still open") && canViewProduction)
+      return [{ href: "/cutting", label: "Open cutting" }];
+    if (blocker.includes("cutting rate") && canViewPayments)
+      return [{ href: "/karigar/cutting-pay", label: "Open cutting pay" }];
+    if (blocker.includes("Nothing is packed") && canViewPacking) return [{ href: "/packing", label: "Open packing" }];
+    if (blocker.includes("rates are still pending") || blocker.includes("rate is still pending")) {
+      return [
+        ...(canViewStitching ? [{ href: "/stitching", label: "Open stitching" }] : []),
+        ...(canViewPacking ? [{ href: "/packing", label: "Open packing" }] : []),
+      ];
+    }
+    return [];
+  };
 
   if (lot.status === "CANCELLED") {
     return (
@@ -352,8 +379,8 @@ function CompletionPanel({
         <p className="min-w-0 flex-1 text-[13px]">
           <span className="font-semibold">Completed: the cost is final.</span>{" "}
           <span className="text-muted-foreground">
-            {moneyText(lot.perPiece)} a piece over {n(lot.pieces.packed)} packed. Nothing more can post to this lot until
-            it is reopened.
+            {moneyText(lot.perPiece)} a piece over {n(lot.pieces.packed)} packed. Nothing more can post to this lot
+            until it is reopened.
           </span>
         </p>
         {canDecide ? (
@@ -370,40 +397,60 @@ function CompletionPanel({
     <section
       aria-labelledby="completion-title"
       className={cn(
-        "grid gap-3 rounded-xl border px-4 py-3.5",
-        completion.canComplete ? "border-success/30 bg-success-soft" : "bg-card shadow-xs",
+        "overflow-hidden rounded-xl border shadow-xs",
+        completion.canComplete ? "border-success/30 bg-success-soft" : "border-warning/30 bg-card",
       )}
     >
-      <div className="flex flex-wrap items-start gap-3">
+      <div
+        className={cn(
+          "flex flex-wrap items-start gap-3 px-4 py-4 sm:px-5",
+          !completion.canComplete && "bg-warning-soft/50",
+        )}
+      >
         {completion.canComplete ? (
           <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-success" aria-hidden />
         ) : (
-          <Calculator className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden />
+          <AlertTriangle className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden />
         )}
         <div className="min-w-0 flex-1">
-          <h2 id="completion-title" className="text-[13px] font-semibold">
+          <h2 id="completion-title" className="text-sm font-semibold">
             {completion.canComplete ? "Ready to complete" : "Not ready to complete yet"}
           </h2>
           <p className="text-xs text-muted-foreground">
             {completion.canComplete && canDecide
               ? "Use Complete lot to make the cost per piece final. Until then it is provisional and moves as work and costs post."
-              : "Completing makes the cost per piece final. Until then it is provisional and moves as work and costs post."}
+              : "Finish the items below before completing this lot. Its cost per piece remains provisional until then."}
           </p>
         </div>
+        {!completion.canComplete ? (
+          <span className="rounded-full border border-warning/30 bg-card px-2.5 py-1 text-xs font-medium">
+            {n(completion.blockers.length)} {completion.blockers.length === 1 ? "step" : "steps"} remaining
+          </span>
+        ) : null}
       </div>
       {completion.blockers.length + completion.warnings.length > 0 ? (
-        <ul className="grid gap-1.5 pl-8 text-[13px]">
+        <ul className="divide-y px-4 sm:px-5 text-[13px]">
           {completion.blockers.map((blocker) => (
-            <li key={blocker} className="flex gap-2">
-              <XCircle className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
-              <span>
+            <li key={blocker} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
+              <span className="mt-0.5 size-2 shrink-0 rounded-full bg-warning" aria-hidden />
+              <span className="min-w-0 flex-1">
                 <span className="sr-only">Must be done first: </span>
                 {blocker}
               </span>
+              {blockerActions(blocker).map((action) => (
+                <Link
+                  key={action.href}
+                  href={action.href}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                >
+                  {action.label}
+                  <ArrowRight className="size-3.5" aria-hidden />
+                </Link>
+              ))}
             </li>
           ))}
           {completion.warnings.map((warning) => (
-            <li key={warning} className="flex gap-2">
+            <li key={warning} className="flex gap-2 py-3">
               <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
               <span>
                 <span className="sr-only">Note: </span>
@@ -421,7 +468,7 @@ function CompletionPanel({
 function PiecesPanel({ lot }: { lot: LotCostSummary }) {
   const cut = Math.max(1, lot.pieces.cut);
   const rows = [
-    { key: "cut", label: "Cut", value: lot.pieces.cut },
+    { key: "cut", label: lot.source === "WASTAGE" ? "Made" : "Cut", value: lot.pieces.cut },
     { key: "good", label: "Good", value: lot.pieces.good },
     { key: "packed", label: "Packed", value: lot.pieces.packed },
   ].map((row) => ({ ...row, share: (row.value / cut) * 100, value: `${n(row.value)} pcs` }));
@@ -435,6 +482,59 @@ function PiecesPanel({ lot }: { lot: LotCostSummary }) {
         value: lot.perPiece === null ? "—" : moneyText(lot.perPiece),
       }}
     />
+  );
+}
+
+function CostComposition({ lot }: { lot: LotCostSummary }) {
+  const total = Number(lot.total);
+  const parts = [
+    { ...SERIES[0], amount: Number(lot.split.fabric) },
+    { ...SERIES[1], amount: Number(lot.split.labour) },
+    { ...SERIES[2], amount: Number(lot.split.other) },
+  ];
+  const canStack =
+    total > 0 &&
+    parts.every((part) => part.amount >= 0) &&
+    Math.abs(parts.reduce((sum, part) => sum + part.amount, 0) - total) < 0.01;
+
+  if (lot.groups.every((group) => Number(group.amount) === 0)) {
+    return (
+      <div className="flex min-h-36 items-center gap-4 rounded-lg border border-dashed bg-muted/20 px-5 py-6">
+        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+          <Calculator className="size-5" aria-hidden />
+        </span>
+        <div>
+          <p className="text-sm font-medium">No costs recorded yet</p>
+          <p className="mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
+            The breakdown will appear as production and other costs are posted.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid gap-4">
+      {canStack ? (
+        <div className="grid gap-2.5">
+          <div aria-hidden className="flex h-3 overflow-hidden rounded-full bg-muted">
+            {parts.map((part) => (
+              <span key={part.key} style={{ width: `${(part.amount / total) * 100}%`, background: part.color }} />
+            ))}
+          </div>
+          <ul aria-label="Cost summary" className="flex flex-wrap gap-x-5 gap-y-2 text-xs">
+            {parts.map((part) => (
+              <li key={part.key} className="flex items-center gap-1.5">
+                <span aria-hidden className="size-2 rounded-full" style={{ background: part.color }} />
+                <span className="text-muted-foreground">{part.label}</span>
+                <span className="font-semibold tabular-nums">{moneyText(part.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      <CostBreakdown groups={lot.groups} total={lot.total} />
+    </div>
   );
 }
 
@@ -490,8 +590,19 @@ const SOURCES = [
 ] as const;
 
 /** Every cost line: searchable, by source, a page at a time; hand-added ones can be removed. */
-function CostLines({ lines, canRemove }: { lines: CostLine[]; canRemove: boolean }) {
+function CostLines({
+  lines,
+  groups,
+  canRemove,
+  onAdd,
+}: {
+  lines: CostLine[];
+  groups: LotCostSummary["groups"];
+  canRemove: boolean;
+  onAdd?: () => void;
+}) {
   const [source, setSource] = useState<"" | "AUTO" | "MANUAL">("");
+  const [category, setCategory] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(LINE_PAGE_SIZE);
@@ -500,6 +611,7 @@ function CostLines({ lines, canRemove }: { lines: CostLine[]; canRemove: boolean
   const shown = lines.filter(
     (line) =>
       (!source || line.source === source) &&
+      (!category || line.group === category) &&
       (!needle ||
         `${line.label} ${line.description} ${line.reference ?? ""} ${line.createdBy}`.toLowerCase().includes(needle)),
   );
@@ -515,10 +627,10 @@ function CostLines({ lines, canRemove }: { lines: CostLine[]; canRemove: boolean
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
         <div>
           <h2 id="lines-heading" className="text-[15px] font-semibold">
-            Cost lines <span className="font-normal text-muted-foreground">· {n(lines.length)}</span>
+            Cost details <span className="font-normal text-muted-foreground">· {n(lines.length)}</span>
           </h2>
           <p className="text-xs text-muted-foreground">
-            Automatic lines follow their documents: reverse the document to change them.
+            Search and filter the costs posted to this lot. Automatic costs follow their original documents.
           </p>
         </div>
       </div>
@@ -543,19 +655,60 @@ function CostLines({ lines, canRemove }: { lines: CostLine[]; canRemove: boolean
             ))}
           </TabsList>
         </Tabs>
+        <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+          <span>Category</span>
+          <select
+            aria-label="Cost category"
+            value={category}
+            onChange={(event) => filter(() => setCategory(event.target.value))}
+            className="h-9 max-w-44 rounded-md border border-input bg-card px-2.5 text-[13px] text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <option value="">All categories</option>
+            {groups.map((group) => (
+              <option key={group.key} value={group.key}>
+                {group.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {source || category || search ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setSource("");
+              setCategory("");
+              setSearch("");
+              setPage(1);
+            }}
+          >
+            Clear filters
+          </Button>
+        ) : null}
         <p className="ml-auto text-xs text-muted-foreground tabular-nums">
-          {n(shown.length)} {shown.length === 1 ? "line" : "lines"} · {moneyText(sum)}
+          {n(shown.length)} {shown.length === 1 ? "line" : "lines"} · Net {moneyText(sum)}
         </p>
       </div>
+      {shown.length > 0 ? (
+        <p className="text-xs text-muted-foreground sm:hidden">Scroll sideways to see amounts and actions.</p>
+      ) : null}
       <div className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs">
         {lines.length === 0 ? (
           <EmptyState
             icon={Calculator}
             title="No costs yet"
-            description="Fabric, cutting, stitching and packing costs appear as their work is posted."
+            description="Costs from production appear here as work is recorded. Add other direct costs when needed."
+            action={
+              onAdd ? (
+                <Button variant="outline" size="sm" onClick={onAdd}>
+                  <Plus aria-hidden />
+                  Add first cost
+                </Button>
+              ) : undefined
+            }
           />
         ) : shown.length === 0 ? (
-          <EmptyState title="No cost line matches" description="Try another search, or show all costs." />
+          <EmptyState title="No costs match these filters" description="Clear the filters or try a different search." />
         ) : (
           <Table className="min-w-[640px] text-[13px]">
             <TableHeader className="bg-muted/40">
@@ -604,9 +757,7 @@ function CostLines({ lines, canRemove }: { lines: CostLine[]; canRemove: boolean
                         </div>
                       ) : null}
                     </TableCell>
-                    <TableCell
-                      className={cn("py-2.5 text-right font-medium tabular-nums", struck && "line-through")}
-                    >
+                    <TableCell className={cn("py-2.5 text-right font-medium tabular-nums", struck && "line-through")}>
                       {moneyText(line.amount)}
                     </TableCell>
                     {canRemove ? (
@@ -653,7 +804,9 @@ export function LotCostPage() {
   const router = useRouter();
   const search = useSearchParams();
   const { data: user } = useCurrentUser();
-  const sheet = useCostSheet(lotId);
+  const season = useSeason();
+  const archived = Boolean(season?.archive);
+  const sheet = useCostSheet(lotId, archived ? season?.season?.id : undefined);
   // ?do=add (from the list's row menu) opens Add cost once the sheet is in.
   const [dialog, setDialog] = useState<"add" | "complete" | "reopen" | null>(() =>
     search.get("do") === "add" ? "add" : null,
@@ -685,6 +838,7 @@ export function LotCostPage() {
         description={
           lot ? (
             <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+              {archived ? <span>Current status:</span> : null}
               <StatusChip tone={STATUS[lot.status].tone}>{STATUS[lot.status].label}</StatusChip>
               <span>
                 {lot.article.name} · {lot.article.code} ·{" "}
@@ -721,7 +875,11 @@ export function LotCostPage() {
         }
       >
         {sheet.isError ? (
-          <ErrorState title="Could not load this lot's costs" error={sheet.error} onRetry={() => void sheet.refetch()} />
+          <ErrorState
+            title="Could not load this lot's costs"
+            error={sheet.error}
+            onRetry={() => void sheet.refetch()}
+          />
         ) : !data || !lot ? (
           <div className="grid gap-5" aria-busy>
             <Skeleton className="h-20 rounded-xl" />
@@ -734,13 +892,17 @@ export function LotCostPage() {
           </div>
         ) : (
           <div className="grid gap-6">
-            <CompletionPanel
+            {!archived ? <CompletionPanel
               sheet={data}
               canDecide={canDecide}
               onReopen={() => setDialog("reopen")}
-            />
+              canViewStitching={hasPermission(user, "stitching.view")}
+              canViewPacking={hasPermission(user, "packing.view")}
+              canViewProduction={hasPermission(user, "production.view")}
+              canViewPayments={hasPermission(user, "payments.view")}
+            /> : null}
 
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 [&_.truncate]:overflow-visible [&_.truncate]:whitespace-normal lg:grid-cols-4">
               <StatCard
                 label="Total cost"
                 icon={IndianRupee}
@@ -753,7 +915,9 @@ export function LotCostPage() {
                 value={lot.perPiece === null ? "—" : moneyText(lot.perPiece)}
                 tone={lot.perPiece === null ? "default" : lot.final ? "success" : "warning"}
                 context={
-                  lot.perPiece === null
+                  archived
+                    ? "At season close"
+                    : lot.perPiece === null
                     ? "Shown once pieces are packed"
                     : lot.final
                       ? "Final: the lot is completed"
@@ -764,7 +928,7 @@ export function LotCostPage() {
                 label="Packed pieces"
                 icon={PackageCheck}
                 value={n(lot.pieces.packed)}
-                context={`of ${n(lot.pieces.good)} Good · ${n(lot.pieces.cut)} cut`}
+                context={`of ${n(lot.pieces.good)} Good · ${n(lot.pieces.cut)} ${lot.source === "WASTAGE" ? "made" : "cut"}`}
               />
               <StatCard
                 label="Added by hand"
@@ -776,22 +940,27 @@ export function LotCostPage() {
 
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
               <Panel
-                title="Where the money went"
-                description={`Share of ${moneyText(lot.total)} by kind of cost.`}
+                title="Cost breakdown"
+                description={`How ${moneyText(lot.total)} is divided across cost categories.`}
                 className="lg:col-span-3"
               >
-                <CostBreakdown groups={lot.groups} total={lot.total} />
+                <CostComposition lot={lot} />
               </Panel>
               <Panel
-                title="Pieces"
-                description="The cost per piece is the total over the packed pieces."
+                title="Production progress"
+                description={`From ${lot.source === "WASTAGE" ? "pieces made" : "cutting"} to packing. Each bar is a share of the starting pieces.`}
                 className="lg:col-span-2"
               >
                 <PiecesPanel lot={lot} />
               </Panel>
             </div>
 
-            <CostLines lines={data.lines} canRemove={canAdd && Boolean(open)} />
+            <CostLines
+              lines={data.lines}
+              groups={lot.groups}
+              canRemove={canAdd && Boolean(open)}
+              onAdd={canAdd && open ? () => setDialog("add") : undefined}
+            />
           </div>
         )}
 

@@ -55,7 +55,7 @@ const FLOW: Record<Flow, { label: string; color: string; icon: typeof Scissors; 
   },
 };
 
-const FLOWS = Object.keys(FLOW) as Flow[];
+export const FLOWS = Object.keys(FLOW) as Flow[];
 
 const n = (value: number) => value.toLocaleString("en-IN");
 
@@ -118,7 +118,7 @@ const dayLabel = (date: string) =>
 
 // ---------- small building blocks ----------
 
-function Card({
+export function Card({
   title,
   description,
   action,
@@ -145,17 +145,17 @@ function Card({
   );
 }
 
-function CardLink({ href, children }: { href: string; children: React.ReactNode }) {
+export function CardLink({ href, children }: { href: string; children: React.ReactNode }) {
   return (
-    <Link href={href} className="inline-flex items-center gap-1 text-[13px] font-medium text-link hover:underline">
+    <Button variant="outline" size="xs" render={<Link href={href} />} nativeButton={false}>
       {children}
-      <ArrowRight className="size-3.5" aria-hidden />
-    </Link>
+      <ArrowRight aria-hidden />
+    </Button>
   );
 }
 
 /** Change against the period before, as an arrow, a percentage and words. */
-function Delta({ now, before }: { now: number; before: number }) {
+export function Delta({ now, before }: { now: number; before: number }) {
   if (before === 0 && now === 0) return <span className="text-xs text-muted-foreground">No change</span>;
 
   if (before === 0) return <span className="text-xs text-muted-foreground">New this period</span>;
@@ -204,7 +204,7 @@ function Sparkline({ data, flow }: { data: { date: string; value: number }[]; fl
   );
 }
 
-function Kpi({ data, flow }: { data: NonNullable<Dashboard["flow"]>; flow: Flow }) {
+export function Kpi({ data, flow }: { data: NonNullable<Dashboard["flow"]>; flow: Flow }) {
   const { label, icon: Icon, href, verb } = FLOW[flow];
 
   return (
@@ -260,7 +260,7 @@ function FlowTooltip({ active, payload, label, bucket }: TipProps) {
 }
 
 /** Pieces moved per day or week: one line per flow, crosshair tooltip, table view for exact numbers. */
-function FlowChart({ data, bucket }: { data: NonNullable<Dashboard["flow"]>; bucket: "day" | "week" }) {
+export function FlowChart({ data, bucket }: { data: NonNullable<Dashboard["flow"]>; bucket: "day" | "week" }) {
   const [hidden, setHidden] = useState<Set<Flow>>(new Set());
   const [view, setView] = useState<"chart" | "table">("chart");
   const shown = FLOWS.filter((flow) => !hidden.has(flow));
@@ -490,7 +490,7 @@ function compactMoney(value: number): string {
   return `Rs ${value}`;
 }
 
-const COST_LABEL: Record<string, string> = {
+export const COST_LABEL: Record<string, string> = {
   FABRIC_CONSUMED: "Fabric used",
   FABRIC_WASTAGE: "Fabric wasted",
   CUTTING_LABOUR: "Cutting",
@@ -499,7 +499,7 @@ const COST_LABEL: Record<string, string> = {
 };
 
 /** Cost booked on lots by kind: this period in the series colour, the period before in neutral gray. */
-function Costs({ rows }: { rows: NonNullable<Dashboard["costs"]> }) {
+export function Costs({ rows }: { rows: NonNullable<Dashboard["costs"]> }) {
   const data = rows.map((row) => ({
     kind: COST_LABEL[row.kind] ?? row.kind,
     now: Number(row.amount),
@@ -753,7 +753,7 @@ function Activity({ rows }: { rows: NonNullable<Dashboard["recent"]> }) {
   );
 }
 
-function MoneyCard({ data }: { data: Dashboard }) {
+function MoneyCard({ data, seasonClose = false }: { data: Dashboard; seasonClose?: boolean }) {
   const rows: { label: string; value: string; href: string }[] = [];
 
   if (data.payments) {
@@ -775,7 +775,7 @@ function MoneyCard({ data }: { data: Dashboard }) {
   if (rows.length === 0) return null;
 
   return (
-    <Card title="Money and fabric" description="Balances today, movement in this period">
+    <Card title="Money and fabric" description={seasonClose ? "Balances at season close, movement in this period" : "Balances today, movement in this period"}>
       <dl className="-mx-2 grid">
         {rows.map((row) => (
           <Link
@@ -882,7 +882,8 @@ export function DashboardOverview() {
   const presets = PRESETS.filter((item) => item.value !== "season" || season?.range);
   const preset = (presets.some((item) => item.value === filters.period) ? filters.period : fallback) as Preset;
   const range = rangeOf(preset, filters.from, filters.to, season?.range ?? null);
-  const dashboard = useDashboard(range);
+  const archived = Boolean(season?.archive && preset === "season");
+  const dashboard = useDashboard({ ...range, ...(preset === "season" && season?.season ? { seasonId: season.season.id } : {}) });
   const data = dashboard.data;
 
   if (!user) return null;
@@ -916,6 +917,11 @@ export function DashboardOverview() {
       actions={<QuickActions onPurchase={() => setPurchasing((count) => count + 1)} />}
     >
       <div className="grid grid-cols-1 gap-4">
+        {archived ? (
+          <p className="rounded-lg border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
+            Showing this season’s activity and closing balances. Current factory queues, alerts and stock rankings are available in the current season.
+          </p>
+        ) : null}
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <SegmentedControl
             aria-label="Period"
@@ -976,16 +982,16 @@ export function DashboardOverview() {
               </div>
             ) : null}
 
-            {data.flow || data.pipeline ? (
+            {data.flow || (data.pipeline && !archived) ? (
               <div className="grid gap-4 lg:grid-cols-3">
                 {data.flow ? <FlowChart data={data.flow} bucket={data.range.bucket} /> : null}
-                {data.pipeline ? <Pipeline data={data.pipeline} /> : null}
+                {data.pipeline && !archived ? <Pipeline data={data.pipeline} /> : null}
               </div>
             ) : null}
 
             {/* Bento: the rest flows into balanced columns, each card at its own height, no gaps. */}
             <div className="columns-1 gap-4 md:columns-2 xl:columns-3 [&>*]:mb-4 [&>*]:break-inside-avoid">
-              <Attention data={data} />
+              {!archived ? <Attention data={data} /> : null}
               {data.items ? (
                 <Ranking
                   title="Items"
@@ -998,13 +1004,13 @@ export function DashboardOverview() {
                       href: (row) => `/godown/${row.id}`,
                       empty: "Nothing packed in this period.",
                     },
-                    {
+                    ...(!archived ? [{
                       value: "stock",
                       label: "In godown",
                       rows: data.items.inStock,
                       href: (row) => `/godown/${row.id}`,
                       empty: "The godown is empty.",
-                    },
+                    } satisfies RankTab] : []),
                   ]}
                 />
               ) : null}
@@ -1012,8 +1018,8 @@ export function DashboardOverview() {
                 <Ranking title="Team output" description="Good pieces stitched and pieces packed" tabs={teamTabs} />
               ) : null}
               {data.costs ? <Costs rows={data.costs} /> : null}
-              <MoneyCard data={data} />
-              {data.recent ? <Activity rows={data.recent} /> : null}
+              <MoneyCard data={data} seasonClose={archived} />
+              {data.recent && !archived ? <Activity rows={data.recent} /> : null}
             </div>
 
             {!data.flow && !data.fabric && !data.payments ? (

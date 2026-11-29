@@ -34,6 +34,7 @@ import {
   type WastageEntry,
 } from "../api/wastage.api";
 import { pieces } from "../lib/format";
+import { useSeason } from "@/features/seasons/season-context";
 
 function statusOf(entry: WastageEntry) {
   if (entry.status === "REVERSED") return <StatusChip tone="danger">Reversed</StatusChip>;
@@ -213,15 +214,18 @@ export function WastageEntryDialog({
                 </button>{" "}
                 to {data.issue.teamName} for {data.issue.operation.toLowerCase()}
                 {data.issue.ratePending ? " · rate pending" : ""}. Receive it there.
-                {showMoney ? (
-                  <>
-                    {" "}
-                    <Link href={`/costing/${data.lot.id}`} className="text-link hover:underline">
-                      Cost sheet
-                    </Link>
-                  </>
-                ) : null}
               </p>
+            ) : null}
+            {showMoney ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-fit"
+                render={<Link href={`/costing/${data.lot.id}`} />}
+                nativeButton={false}
+              >
+                Cost sheet
+              </Button>
             ) : null}
 
             {data.notes ? <p className="rounded-md bg-muted px-3 py-2">{data.notes}</p> : null}
@@ -301,7 +305,8 @@ export function WastageTab({
 }) {
   const cols = columns();
   const table = useDataTableState(cols);
-  const entries = useWastageEntries({ ...table.params, page: table.page, pageSize: table.pageSize });
+  const season = useSeason();
+  const entries = useWastageEntries({ ...table.params, ...(season?.season ? { seasonId: season.season.id } : {}), page: table.page, pageSize: table.pageSize });
   const data = entries.data;
 
   return (

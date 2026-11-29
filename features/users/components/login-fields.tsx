@@ -245,18 +245,19 @@ export function LoginFields({
           error={err?.password?.message}
           description="Give it to them yourself. They must choose their own at first sign-in."
           action={
-            <button
+            <Button
               type="button"
-              className="inline-flex items-center gap-1 text-xs font-medium text-link hover:underline"
+              variant="outline"
+              size="xs"
               onClick={() =>
                 form.setValue("login.password", generatePassword(), {
                   shouldValidate: true,
                 })
               }
             >
-              <Wand2 className="size-3.5" aria-hidden />
+              <Wand2 aria-hidden />
               Generate
-            </button>
+            </Button>
           }
         >
           <PasswordInput

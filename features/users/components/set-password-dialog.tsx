@@ -86,14 +86,15 @@ export function SetPasswordDialog({ user, onClose }: { user: ManagedUser; onClos
               error={fieldError ?? undefined}
               description="At least 12 characters."
               action={
-                <button
+                <Button
                   type="button"
-                  className="inline-flex items-center gap-1 text-xs font-medium text-link hover:underline"
+                  variant="outline"
+                  size="xs"
                   onClick={() => setValue(generatePassword())}
                 >
-                  <Wand2 className="size-3.5" aria-hidden />
+                  <Wand2 aria-hidden />
                   Generate
-                </button>
+                </Button>
               }
             >
               <PasswordInput

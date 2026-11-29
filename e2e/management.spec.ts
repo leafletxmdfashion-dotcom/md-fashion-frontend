@@ -149,15 +149,35 @@ test("an owner reads a lot's cost sheet, adds a cost, runs reports and sets lot 
     }
   });
 
+  const emptyLot = (await api<{ entries: { lot: { id: string } }[] }>(page, "/api/v1/wastage/entries", {
+    entryDate: today,
+    operation: "Full stitching",
+    karigarId: ram,
+    items: [{ article: { name: "Empty cost item", code: null }, rate: null, sizes: [{ sizeLabel: "M", quantity: 4 }] }],
+  })).entries[0]!.lot.id;
+  await page.goto(`/costing/${emptyLot}`);
+  await expect(page.getByRole("heading", { name: "Not ready to complete yet" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open stitching" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open packing" }).last()).toBeVisible();
+  await expect(page.getByText("No costs recorded yet")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add first cost" })).toBeVisible();
+  await expect(page.getByLabel("Pieces").getByText("Made", { exact: true })).toBeVisible();
+
   // The master's season sheet, as on the factory's own: C and S pieces per item, rate, amount.
   await page.goto("/karigar/cutting-pay");
-  await page.getByRole("button", { name: /Mgmt Cutter/ }).click();
+  // Masters on the left (a list that stays in view), the chosen one's statement on the right.
+  await page.getByRole("list", { name: "Cutting masters" }).getByRole("button", { name: /Mgmt Cutter/ }).click();
+  await expect(page).toHaveURL(/master=/);
+  await expect(page.getByRole("region", { name: /Mgmt Cutter/ })).toBeVisible();
 
-  const sheet = page.getByRole("region", { name: /Mgmt Cutter/ });
+  const sheet = page.getByRole("region", { name: "Pieces and pay by item" });
 
-  await expect(sheet.getByRole("columnheader", { name: "C pics" })).toBeVisible();
+  await expect(sheet.getByRole("columnheader", { name: "Cut (C)" })).toBeVisible();
   await expect(sheet.getByRole("row", { name: /MG-1/ })).toContainText("84");
   await expect(sheet.getByRole("row", { name: /MG-1/ })).toContainText("Rs 2.00");
+  await expect(page.getByRole("region", { name: "Money given or taken this season" })).toBeVisible();
+  // Nothing on the sheet disagrees with itself.
+  await expect(page.getByText("do not add up")).toHaveCount(0);
 
   // 1 · Costing: the overview, the lot's sheet, a manual cost added and taken off, then completed and reopened.
   await page.goto("/costing");
@@ -177,6 +197,11 @@ test("an owner reads a lot's cost sheet, adds a cost, runs reports and sets lot 
   await expect(page.getByRole("heading", { name: "Not ready to complete yet" })).toBeVisible();
   await expect(page.getByText("2 pieces still in rework: fix or fail them first.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Complete lot" })).toBeDisabled();
+  await expect(page.getByRole("link", { name: "Open rework" })).toHaveAttribute("href", "/rework");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("heading", { name: "Not ready to complete yet" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open rework" })).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   // Next keeps the list page mounted (hidden) after navigating: only look at what is on screen.
   const totalTile = page.getByText("Total cost", { exact: true }).filter({ visible: true }).locator("xpath=..").locator("span").nth(1);
@@ -196,6 +221,16 @@ test("an owner reads a lot's cost sheet, adds a cost, runs reports and sets lot 
   const zips = page.getByRole("row", { name: /Zips for MG-1/ });
 
   await expect(zips).toContainText("Rs 300.00");
+  await page.getByLabel("Cost category").selectOption("ACCESSORIES");
+  await expect(zips).toBeVisible();
+  await page.getByLabel("Cost category").selectOption("FABRIC");
+  await expect(zips).toHaveCount(0);
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(zips).toBeVisible();
+  await page.getByRole("searchbox", { name: "Search cost lines" }).fill("not a real cost");
+  await expect(page.getByText("No costs match these filters")).toBeVisible();
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(zips).toBeVisible();
   await expect(totalTile).not.toHaveText(totalBefore);
   await zips.getByRole("button", { name: "Remove" }).click();
   await zips.getByLabel("Why remove it?").fill("Charged to another lot");

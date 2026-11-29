@@ -17,6 +17,8 @@ import { RequirePermission } from "@/features/auth/components/require-permission
 import { formatDate } from "@/features/fabric/lib/format";
 import { moneyText } from "@/features/production/lib/format";
 import { cn } from "@/lib/utils";
+import { CarriedChip } from "@/features/seasons/carried-chip";
+import { useSeason } from "@/features/seasons/season-context";
 
 import { CostBreakdown, MonthlyCostChart } from "./cost-charts";
 import { useCostLots, useCostOverview, type LotCostSummary, type LotStatus } from "./costing.api";
@@ -79,8 +81,14 @@ const columns: DataColumn<LotCostSummary>[] = [
     sortable: true,
     filter: { type: "date" },
     season: true,
+    carried: true,
     skeleton: { width: "w-20" },
-    cell: (lot) => <span className="whitespace-nowrap text-muted-foreground">{formatDate(lot.productionDate)}</span>,
+    cell: (lot) => (
+      <>
+        <span className="block whitespace-nowrap text-muted-foreground">{formatDate(lot.productionDate)}</span>
+        <CarriedChip date={lot.productionDate} />
+      </>
+    ),
   },
   {
     id: "status",
@@ -243,6 +251,7 @@ export function Panel({
 
 /** Every lot's cost: stats and charts on top, then the lots, all following one set of filters. */
 export function CostingPage() {
+  const season = useSeason();
   const router = useRouter();
   const search = useSearchParams();
   const table = useDataTableState(columns);
@@ -268,6 +277,11 @@ export function CostingPage() {
         actions={<HowItWorks />}
       >
         <div className="grid gap-6">
+          {season?.archive ? (
+            <p className="rounded-lg border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
+              Costs and piece counts are shown at season close. Lot status and final or provisional labels show the lot’s current status.
+            </p>
+          ) : null}
           <Tabs value={tab} onValueChange={(value) => table.setFilters({ status: String(value) })}>
             <TabsList className="max-w-full overflow-x-auto">
               {TABS.map((item) => (

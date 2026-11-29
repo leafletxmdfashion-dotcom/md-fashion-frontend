@@ -52,7 +52,7 @@ export interface Dashboard {
     | null;
 }
 
-export const useDashboard = (range: { from: string; to: string }) =>
+export const useDashboard = (range: { from: string; to: string; seasonId?: string }) =>
   useQuery({
     queryKey: ["dashboard", range],
     queryFn: async ({ signal }) => unwrap(api.get<ApiSuccess<Dashboard>>("/dashboard", { params: range, signal })),

@@ -45,10 +45,10 @@ export function useIssues(filters: ListFilters) {
   });
 }
 
-export function useIssue(id: string | undefined) {
+export function useIssue(id: string | undefined, seasonId?: string) {
   return useQuery({
-    queryKey: stitchingKeys.issue(id ?? ""),
-    queryFn: ({ signal }) => stitchingApi.issue(id!, signal),
+    queryKey: seasonId ? [...stitchingKeys.issue(id ?? ""), seasonId] : stitchingKeys.issue(id ?? ""),
+    queryFn: ({ signal }) => stitchingApi.issue(id!, signal, seasonId),
     enabled: Boolean(id),
   });
 }

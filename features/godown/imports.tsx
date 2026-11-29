@@ -28,6 +28,7 @@ import { formatDate, todayISO } from "@/features/fabric/lib/format";
 import { ItemPicker } from "@/features/production/components/item-tools";
 import { useArticleOptions } from "@/features/production/hooks/use-production";
 import { nameKey } from "@/features/production/lib/form-model";
+import { useSeason } from "@/features/seasons/season-context";
 import { moneyText } from "@/features/production/lib/format";
 import { ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
@@ -57,124 +58,228 @@ const SIZE_SUGGESTIONS = [
 
 const RATE = /^\d{1,7}(\.\d{1,2})?$/;
 
-interface Line {
+interface SizeRow {
   key: number;
-  item: string;
   size: string;
   quantity: string;
-  rate: string;
+  focus?: "size" | "pieces";
 }
-
+interface ImportGroup {
+  key: number;
+  item: string;
+  rate: string;
+  sizes: SizeRow[];
+}
 let nextKey = 1;
-
-const emptyLine = (item = "", rate = ""): Line => ({ key: nextKey++, item, size: "", quantity: "", rate });
-
-/** Paisa as an integer, so the bill total on screen matches the server's to the paisa. */
-const paisa = (rate: string) => (RATE.test(rate.trim()) ? Math.round(Number(rate) * 100) : null);
-
-const amountOf = (line: Line) => {
-  const rate = paisa(line.rate);
-  const quantity = Number(line.quantity);
-
-  return rate !== null && Number.isInteger(quantity) && quantity > 0 ? rate * quantity : null;
+const emptySize = (): SizeRow => ({ key: nextKey++, size: "", quantity: "" });
+const emptyGroup = (item = ""): ImportGroup => ({
+  key: nextKey++,
+  item,
+  rate: "",
+  sizes: [emptySize(), emptySize()],
+});
+const filledSize = (row: SizeRow) => Boolean(row.size.trim() || row.quantity.trim());
+const paisa = (rate: string): bigint | null => {
+  if (!RATE.test(rate.trim())) return null;
+  const [whole, fraction = ""] = rate.trim().split(".");
+  const value = BigInt(whole!) * 100n + BigInt(fraction.padEnd(2, "0"));
+  return value <= 999_999_900n ? value : null;
 };
+const rupees = (value: bigint) =>
+  `Rs ${(value / 100n).toLocaleString("en-IN")}.${(value % 100n).toString().padStart(2, "0")}`;
 
-const rupees = (value: number) => moneyText((value / 100).toFixed(2));
-
-/** One bill line: item, size (the item's own sizes first), pieces, rate, and the stock it joins. */
-function ImportLineRow({
-  line,
+function ImportItemCard({
+  group,
   index,
   errors,
   canRemove,
   onChange,
   onRemove,
 }: {
-  line: Line;
+  group: ImportGroup;
   index: number;
   errors: Record<string, string>;
   canRemove: boolean;
-  onChange: (patch: Partial<Line>) => void;
+  onChange: (group: ImportGroup) => void;
   onRemove: () => void;
 }) {
-  const { stock } = useItemByName(line.item);
-  const amount = amountOf(line);
-  const quantity = Number(line.quantity);
-  const error = (name: string) => errors[`${name}.${line.key}`];
-
+  const { stock } = useItemByName(group.item);
+  const known = stock?.sizes.map((size) => size.size) ?? [];
+  const used = new Set(group.sizes.map((row) => row.size.trim().toLowerCase()).filter(Boolean));
+  const quick = known.filter((size) => !used.has(size.toLowerCase())).slice(0, 8);
+  const setSize = (key: number, patch: Partial<SizeRow>) =>
+    onChange({
+      ...group,
+      sizes: group.sizes.map((row) => (row.key === key ? { ...row, ...patch } : row)),
+    });
   return (
-    <tr className="align-top">
-      <td className="px-2 py-1.5">
-        <ItemPicker
-          id={`import-item-${line.key}`}
-          value={line.item}
-          onChange={(item) => onChange({ item })}
-          invalid={Boolean(error("item"))}
-          canManage={false}
-        />
-        {error("item") ? (
-          <p className="mt-0.5 text-xs text-destructive">{error("item")}</p>
-        ) : (
-          <ItemRowHint
-            name={line.item}
-            size={line.size}
-            adding={Number.isInteger(quantity) && quantity > 0 ? quantity : 0}
-          />
-        )}
-      </td>
-      <td className="px-2 py-1.5">
-        <SuggestInput
-          aria-label={`Size, line ${index + 1}`}
-          aria-invalid={error("size") ? true : undefined}
-          className="h-9"
-          suggestions={sizeSuggestions(stock?.sizes.map((size) => size.size) ?? [], SIZE_SUGGESTIONS)}
-          value={line.size}
-          onChange={(size) => onChange({ size })}
-          placeholder="XL"
-          maxLength={20}
-        />
-        {error("size") ? <p className="mt-0.5 text-xs text-destructive">{error("size")}</p> : null}
-      </td>
-      <td className="px-2 py-1.5">
-        <Input
-          aria-label={`Pieces, line ${index + 1}`}
-          aria-invalid={error("quantity") ? true : undefined}
-          inputMode="numeric"
-          placeholder="0"
-          className="h-9 text-right tabular-nums"
-          value={line.quantity}
-          onChange={(event) => onChange({ quantity: event.target.value })}
-        />
-        {error("quantity") ? <p className="mt-0.5 text-xs text-destructive">{error("quantity")}</p> : null}
-      </td>
-      <td className="px-2 py-1.5">
-        <Input
-          aria-label={`Rate, line ${index + 1}`}
-          aria-invalid={error("rate") ? true : undefined}
-          inputMode="decimal"
-          placeholder="0.00"
-          className="h-9 text-right tabular-nums"
-          value={line.rate}
-          onChange={(event) => onChange({ rate: event.target.value })}
-        />
-        {error("rate") ? <p className="mt-0.5 text-xs text-destructive">{error("rate")}</p> : null}
-      </td>
-      <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">
-        {amount !== null ? rupees(amount) : "—"}
-      </td>
-      <td className="px-1 py-1.5">
+    <li className="rounded-xl border bg-card shadow-xs">
+      <div className="flex items-start gap-2.5 border-b p-3 sm:p-4">
+        <span
+          aria-hidden
+          className="mt-7 grid size-6 shrink-0 place-items-center rounded-full bg-muted text-xs font-semibold text-muted-foreground"
+        >
+          {index + 1}
+        </span>
+        <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,7rem)] items-start gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,10rem)]">
+          <div className="grid min-w-0 content-start gap-1.5">
+            <label htmlFor={`import-item-${group.key}`} className="text-[13px] font-medium text-foreground/90">
+              Item
+            </label>
+            <ItemPicker
+              id={`import-item-${group.key}`}
+              value={group.item}
+              onChange={(item) => onChange({ ...group, item })}
+              invalid={Boolean(errors[`item.${group.key}`])}
+              canManage={false}
+            />
+            {errors[`item.${group.key}`] ? (
+              <p className="text-xs text-destructive">{errors[`item.${group.key}`]}</p>
+            ) : null}
+          </div>
+          <Field id={`import-rate-${group.key}`} label="Rate per piece" error={errors[`rate.${group.key}`]}>
+            <Input
+              {...fieldProps(`import-rate-${group.key}`, errors[`rate.${group.key}`])}
+              aria-label={`Rate per piece, item ${index + 1}`}
+              inputMode="decimal"
+              placeholder="0.00"
+              value={group.rate}
+              onChange={(event) => onChange({ ...group, rate: event.target.value })}
+            />
+          </Field>
+        </div>
         <Button
           type="button"
           variant="ghost"
           size="icon-sm"
-          aria-label={`Remove line ${index + 1}`}
+          className="mt-6"
+          aria-label={`Remove item ${index + 1}`}
           disabled={!canRemove}
           onClick={onRemove}
         >
           <X aria-hidden />
         </Button>
-      </td>
-    </tr>
+      </div>
+      <div className="grid gap-2 p-3 sm:p-4">
+        <div
+          aria-hidden
+          className="grid grid-cols-[minmax(0,1fr)_minmax(0,7rem)_2rem] gap-2 px-0.5 text-xs font-medium text-muted-foreground"
+        >
+          <span>Size</span>
+          <span className="text-right">Pieces</span>
+          <span />
+        </div>
+        <ul className="grid gap-2">
+          {group.sizes.map((row, rowIndex) => {
+            const quantity = Number(row.quantity);
+            return (
+              <li key={row.key} className="grid gap-1">
+                <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,7rem)_2rem] items-center gap-2">
+                  <SuggestInput
+                    aria-label={`Size, item ${index + 1} row ${rowIndex + 1}`}
+                    aria-invalid={errors[`size.${row.key}`] ? true : undefined}
+                    autoFocus={row.focus === "size"}
+                    suggestions={sizeSuggestions(known, SIZE_SUGGESTIONS)}
+                    value={row.size}
+                    onChange={(size) => setSize(row.key, { size })}
+                    placeholder="e.g. XL or 22"
+                    maxLength={20}
+                  />
+                  <Input
+                    aria-label={`Pieces, item ${index + 1} row ${rowIndex + 1}`}
+                    aria-invalid={errors[`quantity.${row.key}`] ? true : undefined}
+                    autoFocus={row.focus === "pieces"}
+                    inputMode="numeric"
+                    placeholder="0"
+                    className="text-right tabular-nums"
+                    value={row.quantity}
+                    onChange={(event) => setSize(row.key, { quantity: event.target.value })}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && rowIndex === group.sizes.length - 1) {
+                        event.preventDefault();
+                        if (group.sizes.length < 50)
+                          onChange({
+                            ...group,
+                            sizes: [...group.sizes, { ...emptySize(), focus: "size" }],
+                          });
+                      }
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Remove size, item ${index + 1} row ${rowIndex + 1}`}
+                    disabled={group.sizes.length === 1}
+                    onClick={() =>
+                      onChange({
+                        ...group,
+                        sizes: group.sizes.filter((size) => size.key !== row.key),
+                      })
+                    }
+                  >
+                    <X aria-hidden />
+                  </Button>
+                </div>
+                {errors[`size.${row.key}`] || errors[`quantity.${row.key}`] ? (
+                  <p className="text-xs text-destructive">
+                    {[errors[`size.${row.key}`], errors[`quantity.${row.key}`]].filter(Boolean).join(" ")}
+                  </p>
+                ) : null}
+                {filledSize(row) ? (
+                  <ItemRowHint
+                    name={group.item}
+                    size={row.size}
+                    adding={Number.isInteger(quantity) && quantity > 0 ? quantity : 0}
+                  />
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+        {errors[`sizes.${group.key}`] ? (
+          <p className="text-xs text-destructive">{errors[`sizes.${group.key}`]}</p>
+        ) : null}
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="-ml-2 w-fit"
+          disabled={group.sizes.length >= 50}
+          onClick={() =>
+            onChange({
+              ...group,
+              sizes: [...group.sizes, { ...emptySize(), focus: "size" }],
+            })
+          }
+        >
+          <Plus aria-hidden />
+          Add size
+        </Button>
+        {quick.length > 0 ? (
+          <div role="group" aria-label={`Sizes ${group.item} already has`} className="flex flex-wrap gap-1.5">
+            {quick.map((size) => (
+              <button
+                key={size}
+                type="button"
+                className="h-7 rounded-full border bg-background px-2.5 text-xs font-medium text-muted-foreground"
+                onClick={() => {
+                  const blank = group.sizes.find((row) => !filledSize(row));
+                  if (blank) setSize(blank.key, { size, focus: "pieces" });
+                  else if (group.sizes.length < 50)
+                    onChange({
+                      ...group,
+                      sizes: [...group.sizes, { ...emptySize(), size, focus: "pieces" }],
+                    });
+                }}
+              >
+                + {size}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </li>
   );
 }
 
@@ -202,27 +307,24 @@ export function ImportDialog({
   const [billNo, setBillNo] = useState("");
   const [date, setDate] = useState(todayISO());
   const [notes, setNotes] = useState("");
-  const [lines, setLines] = useState<Line[]>(() => [emptyLine(item), emptyLine(), emptyLine()]);
+  const [groups, setGroups] = useState<ImportGroup[]>(() => [emptyGroup(item)]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
 
-  const filled = lines.filter((line) => line.item || line.size.trim() || line.quantity.trim() || line.rate.trim());
-  const pieces = filled.reduce(
-    (sum, line) => sum + (Number.isInteger(Number(line.quantity)) ? Number(line.quantity) : 0),
+  const filled = groups.filter((group) => group.item || group.rate.trim() || group.sizes.some(filledSize));
+  const sent = filled.flatMap((group) => group.sizes.filter(filledSize).map((row) => ({ group, row })));
+  const pieces = sent.reduce(
+    (sum, { row }) =>
+      sum + (Number.isInteger(Number(row.quantity)) && Number(row.quantity) > 0 ? Number(row.quantity) : 0),
     0,
   );
-  const total = filled.reduce((sum, line) => sum + (amountOf(line) ?? 0), 0);
-
-  const update = (key: number, patch: Partial<Line>) =>
-    setLines((current) => current.map((line) => (line.key === key ? { ...line, ...patch } : line)));
-
-  // A new line repeats the item and rate above it: a bill usually lists one item in several sizes.
-  const addLine = () =>
-    setLines((current) => {
-      const last = [...current].reverse().find((line) => line.item);
-
-      return [...current, emptyLine(last?.item ?? "", last?.rate ?? "")];
-    });
+  const total = sent.reduce((sum, { group, row }) => {
+    const rate = paisa(group.rate);
+    const quantity = Number(row.quantity);
+    return sum + (rate !== null && Number.isSafeInteger(quantity) && quantity > 0 ? rate * BigInt(quantity) : 0n);
+  }, 0n);
+  const update = (next: ImportGroup) =>
+    setGroups((current) => current.map((group) => (group.key === next.key ? next : group)));
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -232,26 +334,29 @@ export function ImportDialog({
 
     if (!vendor.trim()) next.vendor = "Enter the vendor.";
 
-    const seen = new Set<string>();
-
-    for (const line of filled) {
-      const quantity = Number(line.quantity);
-      const key = `${nameKey(line.item)}|${line.size.trim().toLowerCase()}`;
-
-      if (!line.item) next[`item.${line.key}`] = "Choose or add the item.";
-
-      if (!line.size.trim()) next[`size.${line.key}`] = "Enter the size.";
-      else if (seen.has(key)) next[`size.${line.key}`] = "Listed twice.";
-
-      if (!line.quantity.trim() || !Number.isInteger(quantity) || quantity < 1)
-        next[`quantity.${line.key}`] = "Whole pieces, at least 1.";
-
-      if (paisa(line.rate) === null) next[`rate.${line.key}`] = "Rate per piece, e.g. 185.50.";
-
-      seen.add(key);
+    const itemsSeen = new Set<string>();
+    for (const group of filled) {
+      const itemKey = nameKey(group.item);
+      if (!group.item) next[`item.${group.key}`] = "Choose or add the item.";
+      else if (itemsSeen.has(itemKey)) next[`item.${group.key}`] = "Already listed above. Add these sizes there.";
+      itemsSeen.add(itemKey);
+      if (paisa(group.rate) === null) next[`rate.${group.key}`] = "Rate per piece, e.g. 185.50.";
+      const sizes = group.sizes.filter(filledSize);
+      if (!sizes.length) next[`sizes.${group.key}`] = "Add at least one size with its pieces.";
+      const seen = new Set<string>();
+      for (const row of sizes) {
+        const size = row.size.trim().toLowerCase();
+        const quantity = Number(row.quantity);
+        if (!size) next[`size.${row.key}`] = "Enter the size.";
+        else if (seen.has(size)) next[`size.${row.key}`] = "Listed twice.";
+        seen.add(size);
+        if (!row.quantity.trim() || !Number.isInteger(quantity) || quantity < 1 || quantity > 1_000_000)
+          next[`quantity.${row.key}`] = "Enter whole pieces from 1 to 1,000,000.";
+      }
     }
-
     if (filled.length === 0) next.lines = "Add at least one item.";
+    if (sent.length > 300) next.lines = "Add at most 300 size rows.";
+    if (total > 99999999999999n) next.lines = "Bill total is too large.";
 
     setErrors(next);
 
@@ -263,15 +368,15 @@ export function ImportDialog({
         vendor: vendor.trim(),
         billNo: billNo.trim() || null,
         notes: notes.trim() || null,
-        lines: filled.map((line) => {
+        lines: sent.map(({ group, row }) => {
           // An existing item is sent by id: its pieces join that item's stock.
-          const existing = articles.data?.find((option) => nameKey(option.name) === nameKey(line.item));
+          const existing = articles.data?.find((option) => nameKey(option.name) === nameKey(group.item));
 
           return {
-            article: existing ? { id: existing.id } : { name: line.item, code: null },
-            sizeLabel: line.size.trim(),
-            quantity: Number(line.quantity),
-            rate: Number(line.rate),
+            article: existing ? { id: existing.id } : { name: group.item, code: null },
+            sizeLabel: row.size.trim(),
+            quantity: Number(row.quantity),
+            rate: Number(group.rate),
           };
         }),
       });
@@ -283,15 +388,23 @@ export function ImportDialog({
       onOpenChange(false);
     } catch (caught) {
       const apiError = caught instanceof ApiError ? caught : null;
-      const field: Record<string, string> = { article: "item", sizeLabel: "size", quantity: "quantity", rate: "rate" };
+      const field: Record<string, string> = {
+        article: "item",
+        sizeLabel: "size",
+        quantity: "quantity",
+        rate: "rate",
+      };
       // Server paths name the sent lines by index; map them back to the rows on screen.
       const mapped = Object.fromEntries(
         Object.entries(apiError?.details ?? {}).map(([path, messages]) => {
           const match = /^lines\.(\d+)\.(\w+)/.exec(path);
-          const line = match ? filled[Number(match[1])] : undefined;
+          const line = match ? sent[Number(match[1])] : undefined;
           const name = match ? field[match[2]!] : undefined;
 
-          return [line && name ? `${name}.${line.key}` : path, messages[0] ?? ""];
+          return [
+            line && name ? `${name}.${name === "item" || name === "rate" ? line.group.key : line.row.key}` : path,
+            messages[0] ?? "",
+          ];
         }),
       );
 
@@ -344,55 +457,32 @@ export function ImportDialog({
             </Field>
           </div>
 
-          <fieldset className="grid gap-2">
-            <legend className="mb-1 text-[13px] font-medium text-foreground/90">Items bought</legend>
-            <div className="overflow-x-auto rounded-lg border">
-              <table className="w-full min-w-[44rem] text-[13px]">
-                <thead className="bg-muted/40 text-xs text-muted-foreground">
-                  <tr>
-                    <th className="px-3 py-2 text-left font-medium">Item / design</th>
-                    <th className="w-28 px-3 py-2 text-left font-medium">Size</th>
-                    <th className="w-24 px-3 py-2 text-right font-medium">Pieces</th>
-                    <th className="w-32 px-3 py-2 text-right font-medium">Rate (Rs)</th>
-                    <th className="w-32 px-3 py-2 text-right font-medium">Amount</th>
-                    <th className="w-10">
-                      <span className="sr-only">Remove</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {lines.map((line, index) => (
-                    <ImportLineRow
-                      key={line.key}
-                      line={line}
-                      index={index}
-                      errors={errors}
-                      canRemove={lines.length > 1}
-                      onChange={(patch) => update(line.key, patch)}
-                      onRemove={() => setLines((current) => current.filter((item) => item.key !== line.key))}
-                    />
-                  ))}
-                </tbody>
-                <tfoot className="border-t bg-muted/30 text-xs">
-                  <tr>
-                    <td className="px-3 py-2 font-medium" colSpan={2}>
-                      Total
-                    </td>
-                    <td className="px-3 py-2 text-right font-semibold tabular-nums">{pieces}</td>
-                    <td />
-                    <td className="px-3 py-2 text-right font-semibold tabular-nums">{rupees(total)}</td>
-                    <td />
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-            <div className="flex items-center gap-3">
-              <Button type="button" variant="ghost" size="sm" disabled={lines.length >= 300} onClick={addLine}>
-                <Plus aria-hidden />
-                Add line
-              </Button>
-              {errors.lines ? <p className="text-xs text-destructive">{errors.lines}</p> : null}
-            </div>
+          <fieldset className="grid gap-3">
+            <legend className="mb-1 text-sm font-semibold">Items bought</legend>
+            <ol className="grid gap-3">
+              {groups.map((group, index) => (
+                <ImportItemCard
+                  key={group.key}
+                  group={group}
+                  index={index}
+                  errors={errors}
+                  canRemove={groups.length > 1}
+                  onChange={update}
+                  onRemove={() => setGroups((current) => current.filter((item) => item.key !== group.key))}
+                />
+              ))}
+            </ol>
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full border-dashed text-muted-foreground hover:text-foreground"
+              disabled={groups.length >= 40}
+              onClick={() => setGroups((current) => [...current, emptyGroup()])}
+            >
+              <Plus aria-hidden />
+              Add another item
+            </Button>
+            {errors.lines ? <p className="text-xs text-destructive">{errors.lines}</p> : null}
           </fieldset>
 
           <Field id="import-notes" label="Notes" description="Optional">
@@ -434,7 +524,8 @@ export function ImportDialog({
 /** One import: the bill, its lines and reversing it. */
 export function ImportDetail({ id, onOpenChange }: { id: string; onOpenChange: (open: boolean) => void }) {
   const { data: user } = useCurrentUser();
-  const found = useImport(id);
+  const season = useSeason();
+  const found = useImport(id, season?.archive ? season.season?.id : undefined);
   const reverse = useReverseImport();
   const [reversing, setReversing] = useState(false);
   const [reason, setReason] = useState("");
@@ -674,7 +765,13 @@ export function ImportsTable({
   const showMoney = hasPermission(user, "costing.view");
   const columns = importColumns(showMoney);
   const table = useDataTableState(columns);
-  const imports = useImports({ ...table.params, page: table.page, pageSize: table.pageSize });
+  const season = useSeason();
+  const imports = useImports({
+    ...table.params,
+    ...(season?.season ? { seasonId: season.season.id } : {}),
+    page: table.page,
+    pageSize: table.pageSize,
+  });
   const data = imports.data;
 
   return (

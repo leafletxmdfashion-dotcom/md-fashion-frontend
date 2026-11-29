@@ -612,7 +612,7 @@ function DispatchDetail({
 
 const fmt = (value: number) => value.toLocaleString("en-IN");
 
-function stockColumns(showMoney: boolean): DataColumn<StockItem>[] {
+function stockColumns(showMoney: boolean, archive: boolean): DataColumn<StockItem>[] {
   const number = (
     id: "lots" | "inProduction" | "toPack" | "packed" | "imported" | "dispatched",
     header: string,
@@ -642,21 +642,19 @@ function stockColumns(showMoney: boolean): DataColumn<StockItem>[] {
       skeleton: { sub: true, width: "w-32" },
       cell: (item) => (
         <>
-          <Link
+          {archive ? <span className="font-medium">{item.article.name}</span> : <Link
             href={`/godown/${item.article.id}`}
             className="font-medium hover:underline"
             onClick={(event) => event.stopPropagation()}
           >
             {item.article.name}
-          </Link>
+          </Link>}
           <p className="text-xs text-muted-foreground">{item.article.code}</p>
         </>
       ),
     },
-    number("lots", "Lots"),
-    number("inProduction", "In production", () => "text-info"),
-    number("toPack", "To pack", () => "font-medium text-warning"),
-    number("packed", "Packed"),
+    ...(!archive ? [number("lots", "Lots"), number("inProduction", "In production", () => "text-info"),
+      number("toPack", "To pack", () => "font-medium text-warning"), number("packed", "Packed")] : []),
     number("imported", "Imported"),
     {
       id: "balance",
@@ -759,18 +757,20 @@ function StockTable({
   const router = useRouter();
   const { data: user } = useCurrentUser();
   const showMoney = hasPermission(user, "costing.view");
-  const columns = useMemo(() => stockColumns(showMoney), [showMoney]);
+  const asOf = useSeasonAsOf();
+  const archive = Boolean(asOf.asOf);
+  const columns = useMemo(() => stockColumns(showMoney, archive), [showMoney, archive]);
   const table = useDataTableState(columns, ["stock"]);
-  const view = table.filters.stock ?? "";
+  const view = archive && ["production", "pack"].includes(table.filters.stock ?? "") ? "" : (table.filters.stock ?? "");
   // Search, filters and sort run on the server, so the list and its export always agree.
-  const columnParams = Object.fromEntries(Object.entries(table.params).filter(([key]) => key !== "stock"));
+  const columnParams = Object.fromEntries(Object.entries(table.params).filter(([key]) => key !== "stock" &&
+    !(archive && /^(lots|inProduction|toPack|packed)(Min|Max)?$/.test(key))));
   const params = {
     ...columnParams,
     inStock: view === "in" ? "true" : undefined,
     inProductionMin: view === "production" ? "1" : columnParams.inProductionMin,
     toPackMin: view === "pack" ? "1" : columnParams.toPackMin,
   };
-  const asOf = useSeasonAsOf();
   const stock = useStock({ ...params, ...asOf, page: table.page, pageSize: table.pageSize });
 
   return (
@@ -788,15 +788,15 @@ function StockTable({
       searchLabel="Search items"
       searchPlaceholder="Search item, code or size…"
       exportPath="/godown/stock/export"
-      exportParams={params}
+      exportParams={{ ...params, ...asOf }}
       isEmpty={stock.data?.total === 0 && Object.keys(columnParams).length === 0 && !view}
       empty={{
         icon: Warehouse,
         title: "No items yet",
         description: "Items appear here once a lot is cut; packed pieces reach the godown automatically.",
       }}
-      onRowClick={(item) => router.push(`/godown/${item.article.id}`)}
-      rowActions={(item) => (
+      {...(!archive ? { onRowClick: (item: StockItem) => router.push(`/godown/${item.article.id}`) } : {})}
+      {...(!archive ? { rowActions: (item: StockItem) => (
         <>
           <DropdownMenuItem onClick={() => router.push(`/godown/${item.article.id}`)}>Open item</DropdownMenuItem>
           {canManage ? (
@@ -808,13 +808,13 @@ function StockTable({
             </>
           ) : null}
         </>
-      )}
+      ) } : {})}
       toolbarStart={
         <SegmentedControl
           aria-label="Show"
           value={view as (typeof STOCK_VIEWS)[number]["value"]}
           onValueChange={(value) => table.setFilters({ stock: value })}
-          options={STOCK_VIEWS}
+          options={archive ? STOCK_VIEWS.slice(0, 2) : STOCK_VIEWS}
         />
       }
     />
@@ -1151,6 +1151,7 @@ export function GodownPage() {
         }
       >
         <div className="grid gap-5">
+          {asOf.asOf ? <p className="rounded-lg border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">Stock and movements are shown at season close. Current production queues and item details are available in the current season.</p> : null}
           <div
             className={cn(
               "grid grid-cols-2 gap-3",
@@ -1169,7 +1170,7 @@ export function GodownPage() {
                   onClick={() => setFilters({ tab: "" })}
                 />
                 <StatCard
-                  label="In this month"
+                  label={asOf.asOf ? "In this season" : "In this month"}
                   icon={ArrowDownToLine}
                   value={summary.inThisMonth.toLocaleString("en-IN")}
                   context="Packed and imported into the godown"
@@ -1177,27 +1178,27 @@ export function GodownPage() {
                   onClick={() => setFilters({ tab: "movements" })}
                 />
                 <StatCard
-                  label="Out this month"
+                  label={asOf.asOf ? "Out this season" : "Out this month"}
                   icon={ArrowUpFromLine}
                   value={summary.outThisMonth.toLocaleString("en-IN")}
                   context="Dispatched and counted out"
                   onClick={() => setFilters({ tab: "dispatches" })}
                 />
-                <StatCard
+                {!asOf.asOf ? <StatCard
                   label="To pack"
                   icon={PackageCheck}
                   value={(overview?.totals.toPack ?? 0).toLocaleString("en-IN")}
                   context={`${(overview?.totals.inProduction ?? 0).toLocaleString("en-IN")} still in production`}
                   tone={overview?.totals.toPack ? "warning" : "default"}
                   href="/packing"
-                />
+                /> : null}
                 {overview?.totals.value !== null && overview?.totals.value !== undefined ? (
                   <StatCard
                     label="Stock value"
                     icon={IndianRupee}
                     value={moneyText(overview.totals.value)}
                     context="At cost: lot cost per piece, import bill rate"
-                    href="/reports?report=finished-goods"
+                    {...(!asOf.asOf ? { href: "/reports?report=finished-goods" } : {})}
                   />
                 ) : null}
               </>

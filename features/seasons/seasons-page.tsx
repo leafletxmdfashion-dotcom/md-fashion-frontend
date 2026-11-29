@@ -1,18 +1,21 @@
 "use client";
 
 import {
+  AlertCircle,
   AlertTriangle,
-  CalendarClock,
+  ArrowRight,
   CalendarPlus,
   ChartNoAxesColumn,
+  Check,
+  CircleCheck,
   Folder,
+  FolderOpen,
   Loader2,
   Lock,
   Pencil,
   RotateCcw,
   Scissors,
   Search,
-  Square,
 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -21,44 +24,43 @@ import { toast } from "sonner";
 import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
 import { Page } from "@/components/page-header";
-import { EmptyState, ErrorState } from "@/components/states";
-import { StatusChip } from "@/components/status-chip";
+import { ErrorState } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { RequirePermission } from "@/features/auth/components/require-permission";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
-import { formatDate, formatMoney, todayISO } from "@/features/fabric/lib/format";
+import { formatDate, todayISO } from "@/features/fabric/lib/format";
 import { ApiError } from "@/lib/api-client";
+import { cn } from "@/lib/utils";
 
 import { seasonSlug } from "./season-context";
+import { NoSeasonBanner } from "./season-switcher";
+import { compactMoney, Metrics, Pill, StepHeading, wholeMoney } from "./season-ui";
 import {
   useCloseCheck,
+  useCuttingMasters,
   useEndSeason,
   useReopenSeason,
   useSeasons,
+  useSeasonSummary,
   useStartSeason,
   useUpdateSeason,
   type Season,
-  type SeasonFigures,
   type SeasonList,
 } from "./seasons.api";
 
 const n = (value: number) => value.toLocaleString("en-IN", { maximumFractionDigits: 2 });
 
-const plural = (count: number, word: string) => `${n(count)} ${word}${count === 1 ? "" : "s"}`;
+const plural = (count: number, word: string, many = `${word}s`) => `${n(count)} ${count === 1 ? word : many}`;
+
+const sum = <T,>(rows: readonly T[], value: (row: T) => number) => rows.reduce((total, row) => total + value(row), 0);
 
 /** Field errors from the API by field name, plus its message for anything else. */
 function apiErrors(caught: unknown): { fields: Record<string, string>; message: string } {
@@ -77,11 +79,19 @@ function nextName(last: string | null): string {
   return match ? `${match[1]}${Number(match[2]) + 1}${match[3]}` : "";
 }
 
+/** Cancel + primary action, stacked on phones. */
+function FormActions({ children }: { children: React.ReactNode }) {
+  return <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">{children}</div>;
+}
+
+// ---------- dialogs ----------
+
 /** Starts a season: a name and the day it starts. It runs until the admin ends it. */
 function StartDialog({ data, onOpenChange }: { data: SeasonList; onOpenChange: (open: boolean) => void }) {
   const startSeason = useStartSeason();
   const { next } = data;
-  const [name, setName] = useState(nextName(next.lastName));
+  const suggested = nextName(next.lastName);
+  const [name, setName] = useState(suggested);
   const [startDate, setStartDate] = useState(next.suggestedStart);
   const [notes, setNotes] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -119,14 +129,19 @@ function StartDialog({ data, onOpenChange }: { data: SeasonList; onOpenChange: (
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{first ? "Start your first season" : "Start the next season"}</DialogTitle>
-          <DialogDescription>
-            Name it as you like. It stays open until you end it; the day you end it is its last day.
-          </DialogDescription>
+          <DialogTitle className="text-lg font-semibold">{first ? "Start your first season" : "Start season"}</DialogTitle>
+          <DialogDescription>New work is counted in this season once it starts.</DialogDescription>
         </DialogHeader>
-        <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-4">
+        <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-5">
           {formError ? <FormAlert>{formError}</FormAlert> : null}
-          <Field id="season-name" label="Season name" error={errors.name}>
+          <Field
+            id="season-name"
+            label="Season name"
+            error={errors.name}
+            description={
+              suggested && name === suggested ? `Suggested from the last season, ${next.lastName}.` : undefined
+            }
+          >
             <Input
               {...fieldProps("season-name", errors.name)}
               autoFocus
@@ -143,8 +158,8 @@ function StartDialog({ data, onOpenChange }: { data: SeasonList; onOpenChange: (
             description={
               first && next.firstPosting
                 ? `Your records go back to ${formatDate(next.firstPosting)}. Start on or before that so they belong to this season.`
-                : next.earliestStart
-                  ? `The last season ended the day before ${formatDate(next.earliestStart)}.`
+                : next.earliestStart && next.lastName
+                  ? `${next.lastName} ended on ${formatDate(next.earliestStart)}. You can start the next season that day.`
                   : undefined
             }
           >
@@ -162,11 +177,15 @@ function StartDialog({ data, onOpenChange }: { data: SeasonList; onOpenChange: (
               id="season-notes"
               rows={2}
               maxLength={500}
+              placeholder="e.g. Jackets and sweaters"
               value={notes}
               onChange={(event) => setNotes(event.target.value)}
             />
           </Field>
-          <DialogFooter>
+          <p className="text-[13px] text-muted-foreground">
+            No end date to plan. You end the season when the work is done.
+          </p>
+          <FormActions>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
@@ -174,7 +193,7 @@ function StartDialog({ data, onOpenChange }: { data: SeasonList; onOpenChange: (
               {startSeason.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <CalendarPlus aria-hidden />}
               Start season
             </Button>
-          </DialogFooter>
+          </FormActions>
         </form>
       </DialogContent>
     </Dialog>
@@ -210,10 +229,10 @@ function EditDialog({ season, onOpenChange }: { season: Season; onOpenChange: (o
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Edit {season.name}</DialogTitle>
+          <DialogTitle className="text-lg font-semibold">Edit {season.name}</DialogTitle>
           <DialogDescription>It started on {formatDate(season.startDate)}; that stays.</DialogDescription>
         </DialogHeader>
-        <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-4">
+        <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-5">
           {formError ? <FormAlert>{formError}</FormAlert> : null}
           <Field id="edit-name" label="Season name" error={errors.name}>
             <Input
@@ -232,7 +251,7 @@ function EditDialog({ season, onOpenChange }: { season: Season; onOpenChange: (o
               onChange={(event) => setNotes(event.target.value)}
             />
           </Field>
-          <DialogFooter>
+          <FormActions>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
@@ -240,173 +259,504 @@ function EditDialog({ season, onOpenChange }: { season: Season; onOpenChange: (o
               {updateSeason.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
               Save
             </Button>
-          </DialogFooter>
+          </FormActions>
         </form>
       </DialogContent>
     </Dialog>
   );
 }
 
-/** What the season hands on to the next: stock, open work and balances on its last day. */
-function CarryForward({ figures }: { figures: SeasonFigures }) {
-  const items = [
-    { label: "Fabric in store", value: n(figures.fabricLeft) },
-    { label: "Pieces in godown", value: n(figures.godownLeft) },
-    { label: "Lots still open", value: n(figures.openLots) },
-    ...(figures.payable === null ? [] : [{ label: "Owed to people", value: formatMoney(figures.payable) }]),
-  ];
+type StepState = "done" | "current" | "blocked" | "todo";
 
+const STEP_STYLE: Record<StepState, { pill: string; dot: string }> = {
+  done: { pill: "border-success/30 bg-success-soft text-success", dot: "bg-success text-primary-foreground" },
+  current: { pill: "border-primary/25 bg-primary-soft text-foreground", dot: "bg-primary text-primary-foreground" },
+  blocked: { pill: "border-warning/40 bg-warning-soft text-warning", dot: "bg-warning text-primary-foreground" },
+  todo: { pill: "border-border bg-card text-muted-foreground", dot: "bg-muted text-muted-foreground" },
+};
+
+/** Progress through the steps of ending a season, as pills. */
+function Steps({ steps }: { steps: { label: string; state: StepState }[] }) {
   return (
-    <dl className="grid grid-cols-2 gap-2">
-      {items.map((item) => (
-        <div key={item.label} className="rounded-lg border bg-muted/30 px-3 py-2">
-          <dt className="text-xs text-muted-foreground">{item.label}</dt>
-          <dd className="font-semibold tabular-nums">{item.value}</dd>
-        </div>
+    <ol aria-label="Steps" className="flex flex-wrap gap-2">
+      {steps.map((step, index) => (
+        <li
+          key={index}
+          aria-current={step.state === "current" || step.state === "blocked" ? "step" : undefined}
+          className={cn(
+            "flex h-7 items-center gap-1.5 rounded-full border pr-3 pl-1 text-xs font-medium",
+            STEP_STYLE[step.state].pill,
+          )}
+        >
+          <span
+            aria-hidden
+            className={cn(
+              "grid size-5 place-items-center rounded-full text-[11px] font-semibold",
+              STEP_STYLE[step.state].dot,
+            )}
+          >
+            {step.state === "done" ? <Check className="size-3" /> : index + 1}
+          </span>
+          {step.label}
+        </li>
       ))}
-    </dl>
+    </ol>
   );
 }
 
-/** Ends the open season today: checks what is still open, settles cutting pay, says what carries on. */
-function EndDialog({ season, onOpenChange }: { season: Season; onOpenChange: (open: boolean) => void }) {
+/** One thing that stops the season from ending, with the page to fix it on. */
+function Blocker({ title, detail, href }: { title: string; detail: string; href: string }) {
+  return (
+    <li className="flex flex-wrap items-start gap-x-3 gap-y-1 rounded-lg border border-warning/40 bg-warning-soft/70 px-4 py-3">
+      <AlertCircle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold">{title}</p>
+        <p className="text-muted-foreground">{detail}</p>
+      </div>
+      <Button
+        variant="outline"
+        size="sm"
+        render={<Link href={href} />}
+        nativeButton={false}
+        className="ml-7 sm:ml-0"
+      >
+        Open in app
+        <ArrowRight aria-hidden />
+      </Button>
+    </li>
+  );
+}
+
+/** One piece of work still in hand: it carries on into the next season (nothing blocks). */
+function InHandRow({ value, label, href }: { value: string; label: string; href: string }) {
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
+      <span className="min-w-16 font-semibold tabular-nums">{value}</span>
+      <span className="min-w-0 flex-1 text-muted-foreground">{label}</span>
+      <Button variant="outline" size="xs" render={<Link href={href} />} nativeButton={false}>
+        Open in app
+        <ArrowRight aria-hidden />
+      </Button>
+    </li>
+  );
+}
+
+interface InHandItem {
+  value: string;
+  label: string;
+  href: string;
+}
+
+/**
+ * Ends the open season today: fix what blocks it, look over the work that carries on, review the
+ * cutting pay it settles and what the season did, confirm. Then: its summary, or start the next one.
+ */
+function EndDialog({
+  season,
+  onOpenChange,
+  onStartNext,
+}: {
+  season: Season;
+  onOpenChange: (open: boolean) => void;
+  onStartNext?: () => void;
+}) {
+  const { data: user } = useCurrentUser();
   const endSeason = useEndSeason();
-  const check = useCloseCheck(season.id);
+  const check = useCloseCheck(season.id, true);
+  const seePay = hasPermission(user, "payments.view");
+  const masters = useCuttingMasters(seePay ? season.id : null, true);
   const [payAtCut, setPayAtCut] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [ended, setEnded] = useState<Season | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const data = check.data;
-  const missing = data?.cuttingPay.filter((person) => person.missingRates.length > 0) ?? [];
-  const pending = data?.cuttingPay.filter((person) => person.pending > 0) ?? [];
-  const blocked = !data || data.blockers.length > 0 || missing.length > 0 || (pending.length > 0 && !payAtCut);
+  // Only what was checked since the wizard opened: a cached check can miss work posted since.
+  const data = check.isFetchedAfterMount ? check.data : undefined;
+  const today = todayISO();
+  const missing = [...new Set(data?.cuttingPay.flatMap((person) => person.missingRates) ?? [])];
+  const pendingPieces = sum(data?.cuttingPay ?? [], (person) => person.pending);
+  const blocking = data
+    ? data.blockers.length + (missing.length > 0 ? 1 : 0) + (pendingPieces > 0 && !payAtCut ? 1 : 0)
+    : 0;
+  const ready = Boolean(data) && blocking === 0;
+  const payRows = masters.isFetchedAfterMount ? masters.data : undefined;
+  const rows = payRows?.filter((master) => !master.settled) ?? [];
+  const figures = data?.figures;
+  const inHand = data?.inHand;
 
   const submit = async () => {
     setError(null);
 
     try {
-      const ended = await endSeason.mutateAsync({ id: season.id, payAtCut });
-
-      toast.success(`${ended.name} has ended. Start the next season when you are ready.`);
-      onOpenChange(false);
+      setEnded(await endSeason.mutateAsync({ id: season.id, payAtCut }));
     } catch (caught) {
       setError(apiErrors(caught).message);
     }
   };
 
+  // Work in hand now, each with the page that shows it; only what is there.
+  const carries = [
+    inHand &&
+      inHand.toIssue > 0 && {
+        value: n(inHand.toIssue),
+        label: "pieces cut, not given for stitching yet",
+        href: "/stitching",
+      },
+    inHand &&
+      inHand.withTeams > 0 && {
+        value: n(inHand.withTeams),
+        label: "pieces with Jogadi teams and karigars",
+        href: "/stitching",
+      },
+    inHand && inHand.inRework > 0 && { value: n(inHand.inRework), label: "pieces in rework", href: "/rework" },
+    inHand &&
+      inHand.toPack > 0 && { value: n(inHand.toPack), label: "good pieces waiting to be packed", href: "/packing" },
+    inHand &&
+      inHand.inGodown > 0 && { value: n(inHand.inGodown), label: "pieces in the godown", href: "/godown" },
+    figures &&
+      figures.fabricLeft > 0 && { value: n(figures.fabricLeft), label: "fabric in store", href: "/fabric/ledger" },
+    inHand &&
+      inHand.pendingBills > 0 && {
+        value: n(inHand.pendingBills),
+        label:
+          inHand.pendingBills === 1
+            ? "fabric purchase still waiting for its bill"
+            : "fabric purchases still waiting for their bill",
+        href: "/fabric/purchases?billStatus=PENDING",
+      },
+    figures &&
+      figures.payable !== null &&
+      figures.payable > 0 && {
+        value: wholeMoney(figures.payable),
+        label: "owed to karigar, Jogadi and staff (before cutting pay)",
+        href: "/karigar/payments?balance=owed",
+      },
+  ].filter((item): item is InHandItem => Boolean(item));
+
+  if (ended) {
+    return (
+      <Dialog open onOpenChange={onOpenChange}>
+        <DialogContent className="sm:max-w-md">
+          <div className="grid justify-items-center gap-3 pt-2 text-center">
+            <span className="grid size-12 place-items-center rounded-full bg-success-soft text-success">
+              <CircleCheck className="size-6" aria-hidden />
+            </span>
+            <DialogHeader className="items-center gap-1.5">
+              <DialogTitle className="text-lg font-semibold">{ended.name} has ended</DialogTitle>
+              <DialogDescription>
+                Its records are locked and can only be read. Cutting pay is in each master&apos;s ledger. Nothing new
+                can be posted until the next season starts.
+              </DialogDescription>
+            </DialogHeader>
+          </div>
+          <div className="mt-2 grid gap-2">
+            {onStartNext ? (
+              <Button onClick={onStartNext}>
+                <CalendarPlus aria-hidden />
+                Start the next season
+              </Button>
+            ) : null}
+            <Button variant="outline" render={<Link href={`/seasons/${ended.id}`} />} nativeButton={false}>
+              <ChartNoAxesColumn aria-hidden />
+              View {ended.name} summary
+            </Button>
+            <Button variant="ghost" onClick={() => onOpenChange(false)}>
+              Close
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>End {season.name} today?</DialogTitle>
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+        <DialogHeader className="gap-1.5 border-b px-5 pt-5 pb-4 sm:px-6">
+          <DialogTitle className="pr-10 text-lg font-semibold">End {season.name}</DialogTitle>
           <DialogDescription>
-            It runs {formatDate(season.startDate)} – {formatDate(todayISO())} ({plural(season.days, "day")}).
+            The season ends today, {formatDate(today)}, after {plural(season.days, "day")}. Its records will be locked
+            and can only be read.
           </DialogDescription>
+          <div className="mt-2">
+            <Steps
+              steps={[
+                {
+                  label: !data ? "Fix blockers" : blocking > 0 ? `Fix blockers · ${n(blocking)} left` : "No blockers",
+                  state: !data ? "current" : blocking > 0 ? "blocked" : "done",
+                },
+                { label: "Check open work", state: ready ? "done" : "todo" },
+                { label: "Settle cutting pay", state: ready ? "done" : "todo" },
+                { label: "Confirm", state: !ready ? "todo" : confirmed ? "done" : "current" },
+              ]}
+            />
+          </div>
         </DialogHeader>
-        <div className="grid gap-5 text-[13px]">
+
+        <div className="grid min-h-0 flex-1 content-start gap-7 overflow-y-auto px-5 py-5 text-[13px] sm:px-6">
           {error ? <FormAlert>{error}</FormAlert> : null}
           {check.isError ? (
-            <FormAlert>Could not check the season. Close this and try again.</FormAlert>
-          ) : !data ? (
-            <Skeleton className="h-40 rounded-lg" />
+            <ErrorState
+              title="Could not check the season"
+              error={check.error}
+              onRetry={() => void check.refetch()}
+              className="py-8"
+            />
+          ) : !data || !figures ? (
+            <div className="grid gap-3" aria-busy>
+              <Skeleton className="h-16 rounded-lg" />
+              <Skeleton className="h-40 rounded-lg" />
+            </div>
           ) : (
             <>
-              {data.blockers.length > 0 ? (
-                <section className="grid gap-2 rounded-lg border border-destructive/30 bg-destructive-soft px-3 py-2.5">
-                  <h3 className="flex items-center gap-1.5 font-semibold text-destructive">
-                    <AlertTriangle className="size-4" aria-hidden />
-                    Finish these first
-                  </h3>
-                  <ul className="grid list-disc gap-1 pl-5">
-                    {data.blockers.map((blocker) => (
-                      <li key={blocker}>{blocker}</li>
+              <section className="grid gap-3">
+                <StepHeading step={1} title="What stops the season from ending" />
+                <ul className="grid gap-2">
+                  {data.blockers.map((blocker) => (
+                    <Blocker key={blocker.title} {...blocker} />
+                  ))}
+                  {missing.length > 0 ? (
+                    <Blocker
+                      title={`No cutting rate for ${missing.join(", ")}.`}
+                      detail="Set the season rate so the cutting masters' pay is complete."
+                      href="/karigar/cutting-pay?tab=rates"
+                    />
+                  ) : null}
+                  {pendingPieces > 0 ? (
+                    <li
+                      className={cn(
+                        "grid gap-2.5 rounded-lg border px-4 py-3",
+                        payAtCut ? "bg-surface-subtle" : "border-warning/40 bg-warning-soft/70",
+                      )}
+                    >
+                      <p className="flex items-start gap-3">
+                        <AlertTriangle
+                          className={cn("mt-0.5 size-4 shrink-0", payAtCut ? "text-muted-foreground" : "text-warning")}
+                          aria-hidden
+                        />
+                        <span>
+                          <span className="font-semibold">
+                            {plural(pendingPieces, "cut piece")} {pendingPieces === 1 ? "is" : "are"} not stitched yet.
+                          </span>{" "}
+                          <span className="text-muted-foreground">
+                            Pay them at the cut count, or keep the season open until they come back.
+                          </span>
+                        </span>
+                      </p>
+                      <label htmlFor="pay-at-cut" className="ml-7 flex cursor-pointer items-center gap-2.5">
+                        <Checkbox
+                          id="pay-at-cut"
+                          checked={payAtCut}
+                          onCheckedChange={(checked) => setPayAtCut(checked === true)}
+                        />
+                        <span className="font-medium">Pay pieces not stitched yet at the cut count</span>
+                      </label>
+                    </li>
+                  ) : null}
+                  {blocking === 0 && pendingPieces === 0 ? (
+                    <li className="flex items-center gap-3 rounded-lg border border-success/30 bg-success-soft px-4 py-3">
+                      <CircleCheck className="size-4 shrink-0 text-success" aria-hidden />
+                      <span>
+                        <span className="font-semibold">Nothing is blocking.</span>{" "}
+                        <span className="text-muted-foreground">Every cutting is finalized and every rate is set.</span>
+                      </span>
+                    </li>
+                  ) : null}
+                </ul>
+              </section>
+
+              <section className="grid gap-3">
+                <StepHeading
+                  step={2}
+                  title="Open work that carries on"
+                  aside={carries.length > 0 ? "Nothing here blocks ending" : null}
+                />
+                {carries.length === 0 ? (
+                  <p className="flex items-center gap-3 rounded-lg border border-success/30 bg-success-soft px-4 py-3">
+                    <CircleCheck className="size-4 shrink-0 text-success" aria-hidden />
+                    <span className="font-semibold">No open work: the next season starts clean.</span>
+                  </p>
+                ) : (
+                  <ul className="divide-y rounded-lg border border-info/25 bg-info-soft/40">
+                    {carries.map((item) => (
+                      <InHandRow key={item.label} {...item} />
                     ))}
                   </ul>
-                </section>
-              ) : null}
+                )}
+                <p className="text-muted-foreground">
+                  All of this moves into the next season as it is, marked &ldquo;Carried in&rdquo;. Nothing is copied,
+                  reset or deleted. Clear what you can now (bills, packing, payments) so the season closes tidy.
+                </p>
+              </section>
 
-              {data.cuttingPay.length > 0 ? (
-                <section className="grid gap-2">
-                  <h3 className="font-semibold">Cutting masters&apos; season pay</h3>
+              <section className="grid gap-3">
+                <StepHeading
+                  step={3}
+                  title="Cutting masters' pay to be settled"
+                  aside={data.cuttingPay.length > 0 ? `One earning entry per master, dated ${formatDate(today)}` : null}
+                />
+                {data.cuttingPay.length === 0 ? (
+                  <p className="rounded-lg border border-dashed px-4 py-4 text-center text-muted-foreground">
+                    No cutting master worked on season pay this season.
+                  </p>
+                ) : seePay && payRows ? (
+                  <>
+                    <div className="overflow-x-auto rounded-lg border">
+                      <Table>
+                        <TableHeader className="bg-surface-subtle">
+                          <TableRow>
+                            <TableHead className="text-xs">Cutting master</TableHead>
+                            <TableHead className="text-right text-xs">Cut (C)</TableHead>
+                            <TableHead className="text-right text-xs">Stitched (S)</TableHead>
+                            <TableHead className="text-right text-xs">Earned</TableHead>
+                            <TableHead className="text-right text-xs">Kharcha</TableHead>
+                            <TableHead className="text-right text-xs">Nikla (to pay)</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {rows.map((master) => (
+                            <TableRow key={master.karigar.id} className="text-[13px]">
+                              <TableCell className="font-medium">
+                                <Link
+                                  href={`/karigar/cutting-pay?master=${master.karigar.id}`}
+                                  className="text-link hover:underline"
+                                >
+                                  {master.karigar.name}
+                                </Link>
+                              </TableCell>
+                              <TableCell className="text-right tabular-nums">{n(master.totals.cut)}</TableCell>
+                              <TableCell className="text-right tabular-nums">{n(master.totals.stitched)}</TableCell>
+                              <TableCell className="text-right tabular-nums">
+                                {wholeMoney(Number(master.totals.earned))}
+                              </TableCell>
+                              <TableCell className="text-right tabular-nums">
+                                {wholeMoney(Number(master.totals.kharcha))}
+                              </TableCell>
+                              <TableCell className="text-right font-semibold tabular-nums">
+                                {wholeMoney(Number(master.totals.net))}
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                        <TableFooter>
+                          <TableRow className="text-[13px] font-semibold">
+                            <TableCell>Total</TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {n(sum(rows, (row) => row.totals.cut))}
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {n(sum(rows, (row) => row.totals.stitched))}
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {wholeMoney(sum(rows, (row) => Number(row.totals.earned)))}
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {wholeMoney(sum(rows, (row) => Number(row.totals.kharcha)))}
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {wholeMoney(sum(rows, (row) => Number(row.totals.net)))}
+                            </TableCell>
+                          </TableRow>
+                        </TableFooter>
+                      </Table>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs text-muted-foreground">
+                        Nikla = opening balance + earned − kharcha. Season rates are fixed once the season ends.
+                      </p>
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        render={<Link href="/karigar/cutting-pay" />}
+                        nativeButton={false}
+                      >
+                        See statements
+                        <ArrowRight aria-hidden />
+                      </Button>
+                    </div>
+                  </>
+                ) : seePay && !masters.isError ? (
+                  <Skeleton className="h-32 rounded-lg" />
+                ) : (
                   <ul className="divide-y rounded-lg border">
                     {data.cuttingPay.map((person) => (
-                      <li key={person.karigarId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                      <li key={person.karigarId} className="flex items-center justify-between gap-2 px-4 py-2.5">
                         <span className="font-medium">{person.name}</span>
                         <span className="text-muted-foreground tabular-nums">
-                          {person.missingRates.length > 0 ? (
-                            <span className="font-medium text-destructive">
-                              No rate for {person.missingRates.join(", ")}
-                            </span>
-                          ) : (
-                            [
-                              person.earned === null ? null : formatMoney(Number(person.earned)),
-                              person.pending > 0 ? `${plural(person.pending, "piece")} not stitched yet` : null,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ") || "Ready"
-                          )}
+                          {person.missingRates.length > 0
+                            ? "Rate missing"
+                            : person.pending > 0
+                              ? `${plural(person.pending, "piece")} not stitched`
+                              : "Ready"}
                         </span>
                       </li>
                     ))}
                   </ul>
-                  {missing.length > 0 ? (
-                    <p className="text-muted-foreground">
-                      Set the missing rates on{" "}
-                      <Link href="/karigar/cutting-pay" className="font-medium text-link hover:underline">
-                        Cutting pay
-                      </Link>
-                      , then come back.
-                    </p>
-                  ) : null}
-                  {pending.length > 0 ? (
-                    <label htmlFor="pay-at-cut" className="flex items-start gap-2.5 rounded-lg border px-3 py-2.5">
-                      <Checkbox
-                        id="pay-at-cut"
-                        className="mt-0.5"
-                        checked={payAtCut}
-                        onCheckedChange={(checked) => setPayAtCut(checked === true)}
-                      />
-                      <span>
-                        <span className="font-medium">Pay pieces not stitched yet at the cut count</span>
-                        <span className="block text-muted-foreground">
-                          Or keep the season open until they come back from stitching.
-                        </span>
-                      </span>
-                    </label>
-                  ) : null}
-                </section>
-              ) : null}
-
-              <section className="grid gap-2">
-                <h3 className="font-semibold">Carries on into the next season</h3>
-                <CarryForward figures={data.figures} />
+                )}
               </section>
 
-              <ul className="grid gap-1.5 text-muted-foreground">
-                <li className="flex gap-2">
-                  <Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-                  Its dates are locked: a mistake found later is corrected in the next season.
-                </li>
-                <li className="flex gap-2">
-                  <Folder className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-                  It stays here with all its records. Nothing is deleted.
-                </li>
-              </ul>
+              <section className="grid gap-3">
+                <StepHeading
+                  step={4}
+                  title={`${season.name} in numbers`}
+                  aside={
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      render={<Link href={`/seasons/${season.id}`} />}
+                      nativeButton={false}
+                    >
+                      Full summary
+                      <ArrowRight aria-hidden />
+                    </Button>
+                  }
+                />
+                <Metrics
+                  items={[
+                    { label: "Cut", value: n(figures.cut), hint: `${n(figures.fabricUsed)} fabric used` },
+                    { label: "Stitched", value: n(figures.stitched), hint: `of ${n(figures.cut)} cut` },
+                    { label: "Packed", value: n(figures.packed), hint: `${n(figures.dispatched)} dispatched` },
+                    figures.cost !== null
+                      ? { label: "Cost booked", value: wholeMoney(figures.cost) }
+                      : { label: "Fabric bought", value: n(figures.fabricBought) },
+                  ]}
+                />
+                <p className="text-muted-foreground">
+                  These figures are saved with the season when it ends; its summary keeps them for good.
+                </p>
+              </section>
             </>
           )}
         </div>
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            Keep it open
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            disabled={endSeason.isPending || blocked}
-            onClick={() => void submit()}
+
+        <footer className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t bg-surface-subtle px-5 py-3.5 sm:px-6">
+          <label
+            htmlFor="end-confirm"
+            className={cn(
+              "flex basis-full items-center gap-2.5 text-[13px] sm:basis-auto",
+              ready ? "cursor-pointer" : "cursor-not-allowed opacity-60",
+            )}
           >
-            {endSeason.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <Square aria-hidden />}
-            End {season.name}
-          </Button>
-        </DialogFooter>
+            <Checkbox
+              id="end-confirm"
+              disabled={!ready}
+              checked={confirmed && ready}
+              onCheckedChange={(checked) => setConfirmed(checked === true)}
+            />
+            I understand {season.name} will be locked.
+          </label>
+          <p aria-live="polite" className="text-xs text-muted-foreground sm:ml-auto">
+            {data && blocking > 0 ? `Fix ${plural(blocking, "blocker")} to continue` : null}
+          </p>
+          <div className="ml-auto flex gap-2 sm:ml-0">
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="button" disabled={endSeason.isPending || !ready || !confirmed} onClick={() => void submit()}>
+              {endSeason.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <Lock aria-hidden />}
+              End {season.name}
+            </Button>
+          </div>
+        </footer>
       </DialogContent>
     </Dialog>
   );
@@ -416,20 +766,24 @@ function EndDialog({ season, onOpenChange }: { season: Season; onOpenChange: (op
 function ReopenDialog({ season, onOpenChange }: { season: Season; onOpenChange: (open: boolean) => void }) {
   const reopen = useReopenSeason();
   const [reason, setReason] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | undefined>();
+  const [formError, setFormError] = useState<string | null>(null);
+  const settled = season.figures?.cuttingPay ?? null;
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    setError(null);
+    setFormError(null);
 
-    if (reason.trim().length < 3) return setError("Say why it is being reopened.");
+    if (reason.trim().length < 3) return setError("Enter a reason to reopen.");
+
+    setError(undefined);
 
     try {
       await reopen.mutateAsync({ id: season.id, reason: reason.trim() });
       toast.success(`${season.name} is open again.`);
       onOpenChange(false);
     } catch (caught) {
-      setError(apiErrors(caught).message);
+      setFormError(apiErrors(caught).message);
     }
   };
 
@@ -437,39 +791,99 @@ function ReopenDialog({ season, onOpenChange }: { season: Season; onOpenChange: 
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Reopen {season.name}?</DialogTitle>
-          <DialogDescription>
-            Its dates open for posting again, and the cutting masters&apos; season pay is taken back until you end it
-            again.
-          </DialogDescription>
+          <DialogTitle className="text-lg font-semibold">Reopen {season.name}?</DialogTitle>
+          <DialogDescription>Its dates open for posting again until you end it again.</DialogDescription>
         </DialogHeader>
-        <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-4">
-          {error ? <FormAlert>{error}</FormAlert> : null}
-          <Field id="reopen-reason" label="Reason">
+        <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-5">
+          {formError ? <FormAlert>{formError}</FormAlert> : null}
+          <p className="flex gap-3 rounded-lg border border-warning/40 bg-warning-soft px-4 py-3 text-[13px]">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+            <span>
+              The cutting pay settled at its end
+              {settled ? (
+                <>
+                  , <span className="font-semibold">{wholeMoney(settled)}</span>,
+                </>
+              ) : null}{" "}
+              is taken back until the season ends again.
+            </span>
+          </p>
+          <Field id="reopen-reason" label="Reason" error={error}>
             <Textarea
-              id="reopen-reason"
-              rows={2}
+              {...fieldProps("reopen-reason", error)}
+              autoFocus
+              rows={3}
               maxLength={500}
               value={reason}
               onChange={(event) => setReason(event.target.value)}
             />
           </Field>
-          <DialogFooter>
+          <p className="text-[13px] text-muted-foreground">
+            Only the last ended season can be reopened, and only before a newer one starts.
+          </p>
+          <FormActions>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={reopen.isPending}>
-              {reopen.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <RotateCcw aria-hidden />}
-              Reopen
+            <Button type="submit" variant="destructive" disabled={reopen.isPending}>
+              {reopen.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
+              Reopen season
             </Button>
-          </DialogFooter>
+          </FormActions>
         </form>
       </DialogContent>
     </Dialog>
   );
 }
 
-/** The open season: how long it has run, what it has done, and what the admin can do with it. */
+// ---------- page blocks ----------
+
+/** Work the open season took over from the one before and has not finished yet. */
+function CarriedStrip({ season }: { season: Season }) {
+  const summary = useSeasonSummary(season.id).data;
+
+  if (!summary) return null;
+
+  const work = (summary.sections.carried ?? []).filter((row) => row.leftNow > 0);
+  const left = sum(work, (row) => row.leftNow);
+  const fabrics = (summary.sections.fabric ?? []).filter((row) => row.opening > 0).length;
+  const parts = [
+    work.length > 0 && { strong: plural(work.length, "lot"), rest: "still active" },
+    left > 0 && { strong: plural(left, "piece"), rest: "left to finish" },
+    fabrics > 0 && { strong: plural(fabrics, "fabric"), rest: "in opening stock" },
+  ].filter((part): part is { strong: string; rest: string } => Boolean(part));
+
+  if (parts.length === 0) return null;
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-info/25 bg-info-soft/60 px-4 py-3 text-[13px]">
+      <Pill tone="info">
+        <ArrowRight aria-hidden />
+        Carried in
+      </Pill>
+      <p className="min-w-0 flex-1">
+        {summary.previous ? `From ${summary.previous.name}: ` : "From before this season: "}
+        {parts.map((part, index) => (
+          <span key={part.rest}>
+            {index > 0 ? " · " : null}
+            <span className="font-semibold">{part.strong}</span> {part.rest}
+          </span>
+        ))}
+      </p>
+      <Button
+        variant="outline"
+        size="sm"
+        render={<Link href={`/seasons/${season.id}#carried`} />}
+        nativeButton={false}
+      >
+        See carried-in work
+        <ArrowRight aria-hidden />
+      </Button>
+    </div>
+  );
+}
+
+/** The open season: how long it has run, what it holds, and what the admin can do with it. */
 function CurrentSeason({
   season,
   canManage,
@@ -482,132 +896,184 @@ function CurrentSeason({
   onEnd: () => void;
 }) {
   const figures = useCloseCheck(season.id).data?.figures;
-  const done = figures
-    ? [
-        { label: "Cut", value: figures.cut },
-        { label: "Stitched", value: figures.stitched },
-        { label: "Packed", value: figures.packed },
-        { label: "Dispatched", value: figures.dispatched },
-      ]
-    : null;
+  const carriedLots = useSeasonSummary(season.id).data?.lots.filter((lot) => lot.carriedIn && lot.carriesOn).length ?? 0;
 
   return (
-    <section
-      aria-labelledby="current-season"
-      className="grid gap-4 rounded-xl border border-success/30 bg-card p-4 shadow-xs sm:p-5"
-    >
-      <div className="flex flex-wrap items-start gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-success-soft text-success">
-          <CalendarClock className="size-5" aria-hidden />
-        </span>
-        <div className="min-w-48 flex-1">
-          <p className="text-xs font-medium text-muted-foreground">Current season</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 id="current-season" className="text-lg font-semibold">
+    <section aria-labelledby="current-season" className="overflow-hidden rounded-xl border bg-card shadow-xs">
+      <div className="grid gap-5 p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+              Current season
+              <Pill tone="success" dot className="tracking-normal normal-case">
+                Open
+              </Pill>
+            </p>
+            <h2 id="current-season" className="mt-1.5 text-2xl font-bold tracking-tight sm:text-3xl">
               {season.name}
             </h2>
-            <StatusChip tone="success">Open</StatusChip>
+            <p className="mt-1 text-[13px] text-muted-foreground">
+              Started {formatDate(season.startDate)} ·{" "}
+              <span className="font-semibold text-foreground">{plural(season.days, "day")}</span> running
+              {season.notes ? ` · ${season.notes}` : ""}
+            </p>
           </div>
-          <p className="text-[13px] text-muted-foreground">
-            Day {n(season.days)} · started {formatDate(season.startDate)} by {season.startedBy}
-          </p>
-        </div>
-        <div className="flex basis-full flex-wrap gap-2 sm:basis-auto">
-          <Button variant="outline" render={<Link href={`/seasons/${season.id}`} />} nativeButton={false}>
-            <ChartNoAxesColumn aria-hidden />
-            Summary
-          </Button>
-          <Button variant="outline" render={<Link href="/karigar/cutting-pay" />} nativeButton={false}>
-            <Scissors aria-hidden />
-            Cutting pay
-          </Button>
-          {canManage ? (
-            <>
-              <Button variant="outline" onClick={onEdit}>
+          <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+            {canManage ? (
+              <Button variant="ghost" onClick={onEdit} aria-label={`Edit ${season.name}`}>
                 <Pencil aria-hidden />
                 Edit
               </Button>
-              <Button variant="outline" className="text-destructive hover:text-destructive" onClick={onEnd}>
-                <Square aria-hidden />
-                End season
+            ) : null}
+            <Button variant="outline" render={<Link href={`/seasons/${season.id}`} />} nativeButton={false}>
+              View summary
+            </Button>
+            {canManage ? (
+              <Button onClick={onEnd}>
+                <Lock aria-hidden />
+                End season…
               </Button>
-            </>
-          ) : null}
+            ) : null}
+          </div>
         </div>
-      </div>
 
-      {done ? (
-        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {done.map((item) => (
-            <div key={item.label} className="rounded-lg bg-muted/40 px-3 py-2">
-              <dt className="text-xs text-muted-foreground">{item.label}</dt>
-              <dd className="text-base font-semibold tabular-nums">{n(item.value)} pcs</dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
-      {season.notes ? <p className="text-[13px] text-muted-foreground">{season.notes}</p> : null}
+        {figures ? (
+          <Metrics
+            items={[
+              {
+                label: "Fabric in store",
+                value: n(figures.fabricLeft),
+                hint: `${n(figures.fabricBought)} bought · ${n(figures.fabricUsed)} used`,
+              },
+              {
+                label: "Pieces in godown",
+                value: n(figures.godownLeft),
+                hint: `${n(figures.packed)} packed · ${n(figures.dispatched)} dispatched`,
+              },
+              {
+                label: "Lots still open",
+                value: n(figures.openLots),
+                hint: carriedLots > 0 ? `${n(carriedLots)} carried in` : `${n(figures.cut)} pieces cut this season`,
+              },
+              figures.payable === null
+                ? { label: "Stitched", value: n(figures.stitched), hint: `of ${n(figures.cut)} cut` }
+                : { label: "Owed to people", value: wholeMoney(figures.payable), hint: "Karigar, Jogadi, cutting masters" },
+            ]}
+          />
+        ) : (
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-busy>
+            {Array.from({ length: 4 }, (_, index) => (
+              <Skeleton key={index} className="h-24 rounded-lg" />
+            ))}
+          </div>
+        )}
+
+        <CarriedStrip season={season} />
+      </div>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t bg-surface-subtle/60 px-5 py-3 text-[13px] sm:px-6">
+        <Button variant="outline" size="sm" render={<Link href="/karigar/cutting-pay" />} nativeButton={false}>
+          <Scissors aria-hidden />
+          Cutting pay
+        </Button>
+        {figures ? (
+          <p className="text-muted-foreground tabular-nums">
+            So far: <span className="font-semibold text-foreground">{n(figures.cut)}</span> cut ·{" "}
+            <span className="font-semibold text-foreground">{n(figures.stitched)}</span> stitched ·{" "}
+            <span className="font-semibold text-foreground">{n(figures.packed)}</span> packed ·{" "}
+            <span className="font-semibold text-foreground">{n(figures.dispatched)}</span> dispatched
+          </p>
+        ) : null}
+      </div>
     </section>
   );
 }
 
-/** One ended season, as a folder: opening it shows the whole app for that season, read-only. */
-function SeasonFolder({ season, onReopen }: { season: Season; onReopen?: () => void }) {
+/** One ended season as a card: its dates and figures, its summary, and the app as it stood (read-only). */
+function SeasonCard({ season, onReopen }: { season: Season; onReopen?: () => void }) {
+  const figures = season.figures;
+  const tiles = figures
+    ? [
+        { label: "Cut", value: n(figures.cut) },
+        { label: "Stitched", value: n(figures.stitched) },
+        { label: "Packed", value: n(figures.packed) },
+        { label: "Dispatched", value: n(figures.dispatched) },
+        figures.cost !== null
+          ? { label: "Cost", value: compactMoney(figures.cost) }
+          : { label: "Left in godown", value: n(figures.godownLeft) },
+        figures.cuttingPay !== null
+          ? { label: "Cutting pay", value: compactMoney(figures.cuttingPay) }
+          : { label: "Lots carried on", value: n(figures.openLots) },
+      ]
+    : [];
+
   return (
-    <li className="grid gap-2">
-      <Link
-        href={`/dashboard?season=${seasonSlug(season)}`}
-        aria-label={`Open ${season.name}`}
-        className="grid h-full gap-3 rounded-xl border bg-card p-4 shadow-xs transition-colors outline-none hover:border-foreground/20 hover:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/50"
-      >
-        <div className="flex items-start gap-3">
-          <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-warning-soft text-warning">
-            <Folder className="size-6" aria-hidden />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="truncate font-semibold">{season.name}</p>
-            <p className="text-xs text-muted-foreground">
-              {formatDate(season.startDate)} – {formatDate(season.endDate!)}
-            </p>
-          </div>
-          <StatusChip tone="neutral">
-            <Lock className="mr-1 inline size-3" aria-hidden />
-            Closed
-          </StatusChip>
+    <li className="flex flex-col rounded-xl border bg-card p-4 shadow-xs transition-[border-color,box-shadow] duration-150 hover:border-foreground/20 hover:shadow-sm">
+      <div className="flex items-start gap-3">
+        <span className="grid size-9 shrink-0 place-items-center rounded-lg border bg-surface-subtle text-muted-foreground">
+          <Folder className="size-4" aria-hidden />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h4 className="truncate font-semibold">
+            <Link
+              href={`/seasons/${season.id}`}
+              className="rounded-sm outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              {season.name}
+            </Link>
+          </h4>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {formatDate(season.startDate)} → {formatDate(season.endDate!)} · {plural(season.days, "day")}
+          </p>
         </div>
-        {season.figures ? (
-          <dl className="grid grid-cols-3 gap-2 text-xs">
-            {[
-              { label: "Cut", value: n(season.figures.cut) },
-              { label: "Packed", value: n(season.figures.packed) },
-              season.figures.cost === null
-                ? { label: "Dispatched", value: n(season.figures.dispatched) }
-                : { label: "Cost", value: formatMoney(season.figures.cost) },
-            ].map((item) => (
-              <div key={item.label} className="min-w-0 rounded-md bg-muted/40 px-2 py-1.5">
-                <dt className="text-muted-foreground">{item.label}</dt>
-                <dd className="truncate font-semibold tabular-nums">{item.value}</dd>
-              </div>
-            ))}
-          </dl>
-        ) : null}
-        <p className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span>
-            {plural(season.days, "day")} · ended by {season.closedBy}
-          </span>
-          <span className="font-medium text-link">Open in app →</span>
-        </p>
-      </Link>
-      <Button variant="outline" size="sm" render={<Link href={`/seasons/${season.id}`} />} nativeButton={false}>
-        <ChartNoAxesColumn aria-hidden />
-        Season summary
-      </Button>
-      {onReopen ? (
-        <Button variant="outline" size="sm" onClick={onReopen} aria-label={`Reopen ${season.name}`}>
-          <RotateCcw aria-hidden />
-          Reopen this season
-        </Button>
+        <Pill>
+          <Lock aria-hidden />
+          Ended
+        </Pill>
+      </div>
+
+      {tiles.length > 0 ? (
+        <dl className="mt-4 grid grid-cols-3 gap-2">
+          {tiles.map((tile) => (
+            <div key={tile.label} className="min-w-0 rounded-lg bg-surface-subtle px-2.5 py-2">
+              <dt className="truncate text-[11px] text-muted-foreground">{tile.label}</dt>
+              <dd className="truncate text-sm font-semibold tabular-nums">{tile.value}</dd>
+            </div>
+          ))}
+        </dl>
       ) : null}
+      {season.closedBy ? (
+        <p className="mt-2.5 text-xs text-muted-foreground">Ended by {season.closedBy}</p>
+      ) : null}
+
+      <div className="mt-auto pt-4">
+      <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+        <Button size="sm" render={<Link href={`/seasons/${season.id}`} />} nativeButton={false}>
+          <ChartNoAxesColumn aria-hidden />
+          Season summary
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          render={<Link href={`/dashboard?season=${seasonSlug(season)}`} />}
+          nativeButton={false}
+        >
+          <FolderOpen aria-hidden />
+          Open in app
+        </Button>
+        {onReopen ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={onReopen}
+            aria-label={`Reopen ${season.name}`}
+            className="ml-auto text-destructive hover:text-destructive"
+          >
+            <RotateCcw aria-hidden />
+            Reopen…
+          </Button>
+        ) : null}
+      </div>
+      </div>
     </li>
   );
 }
@@ -617,13 +1083,15 @@ export function SeasonsPage() {
   const { data: user } = useCurrentUser();
   const seasons = useSeasons();
   const [dialog, setDialog] = useState<"start" | "edit" | "end" | "reopen" | null>(null);
+  // The season being ended: kept after it closes, for the dialog's "ended" step.
+  const [ending, setEnding] = useState<Season | null>(null);
   const [search, setSearch] = useState("");
   const canManage = hasPermission(user, "seasons.manage");
   const data = seasons.data;
   const current = data?.current ?? null;
   const past = data?.seasons.filter((season) => season.status === "CLOSED") ?? [];
   // Only the season that ended last can be reopened, and only while no other is open.
-  const latest = current ? null : ([...past].sort((a, b) => b.startDate.localeCompare(a.startDate))[0] ?? null);
+  const latest = current ? null : ([...past].sort((a, b) => b.number - a.number)[0] ?? null);
   const canReopen = hasPermission(user, "seasons.reopen") && latest !== null;
   const close = (open: boolean) => (open ? undefined : setDialog(null));
   const term = search.trim().toLowerCase();
@@ -637,110 +1105,126 @@ export function SeasonsPage() {
 
   return (
     <RequirePermission permission="seasons.view" title="Seasons">
-      <Page
-        title="Seasons"
-        description="Work is counted season by season. Start a season when it begins and end it when it is over; ended seasons stay here with all their records."
-      >
+      <Page title="Seasons" description="Work is counted season by season.">
         {seasons.isError ? (
-          <ErrorState title="Could not load the seasons" error={seasons.error} onRetry={() => void seasons.refetch()} />
+          <section className="rounded-xl border border-destructive/30 bg-card">
+            <ErrorState title="Could not load the seasons" error={seasons.error} onRetry={() => void seasons.refetch()} />
+          </section>
         ) : !data ? (
-          <div className="grid gap-4" aria-busy>
-            <Skeleton className="h-36 rounded-xl" />
+          <div className="grid gap-10" aria-busy>
+            <Skeleton className="h-72 rounded-xl" />
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {Array.from({ length: 3 }, (_, index) => (
-                <Skeleton key={index} className="h-28 rounded-xl" />
+                <Skeleton key={index} className="h-36 rounded-xl" />
               ))}
             </div>
           </div>
         ) : (
-          <div className="grid gap-8">
+          <div className="grid gap-10">
             {current ? (
               <CurrentSeason
                 season={current}
                 canManage={canManage}
                 onEdit={() => setDialog("edit")}
-                onEnd={() => setDialog("end")}
+                onEnd={() => {
+                  setEnding(current);
+                  setDialog("end");
+                }}
               />
-            ) : (
-              <section className="rounded-xl border border-dashed bg-card">
-                <EmptyState
-                  icon={CalendarClock}
-                  title={data.seasons.length === 0 ? "No season started yet" : "No season is open"}
-                  description={
-                    data.seasons.length === 0
-                      ? "Start your first season to count work season by season. Until then nothing is locked."
-                      : canManage
-                        ? "Nothing new can be posted until the next season starts. Start it when you are ready."
-                        : "Nothing new can be posted until an admin starts the next season."
-                  }
-                  action={
-                    canManage ? (
-                      <Button onClick={() => setDialog("start")}>
-                        <CalendarPlus aria-hidden />
-                        {data.seasons.length === 0 ? "Start first season" : "Start next season"}
-                      </Button>
-                    ) : null
-                  }
-                />
+            ) : data.seasons.length === 0 ? (
+              <section className="flex flex-col items-center gap-2 rounded-xl border border-dashed bg-card px-4 py-14 text-center">
+                <span className="mb-2 grid size-12 place-items-center rounded-xl bg-info-soft text-info">
+                  <CalendarPlus className="size-5" aria-hidden />
+                </span>
+                <h2 className="text-lg font-semibold">Start your first season</h2>
+                <p className="max-w-sm text-[13px] text-muted-foreground">
+                  {canManage
+                    ? "Work is then counted season by season. Until then nothing is locked."
+                    : "An admin starts the first season. Until then nothing is locked."}
+                </p>
+                {canManage ? (
+                  <Button className="mt-3" onClick={() => setDialog("start")}>
+                    Start season
+                  </Button>
+                ) : null}
               </section>
+            ) : (
+              <NoSeasonBanner
+                action={
+                  canManage ? (
+                    <Button size="sm" onClick={() => setDialog("start")}>
+                      Start season
+                    </Button>
+                  ) : null
+                }
+              />
             )}
 
-            <section aria-labelledby="past-seasons" className="grid gap-3">
-              <div className="flex flex-wrap items-end justify-between gap-3">
-                <div>
-                  <h2 id="past-seasons" className="text-[15px] font-semibold">
+            {data.seasons.length > 0 ? (
+              <section aria-labelledby="past-seasons" className="grid gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 id="past-seasons" className="text-lg font-semibold">
                     Past seasons
+                    {past.length > 0 ? (
+                      <span className="ml-2 text-sm font-normal text-muted-foreground tabular-nums">{past.length}</span>
+                    ) : null}
                   </h2>
-                  <p className="text-xs text-muted-foreground">
-                    Ended seasons are kept for good, read-only, with everything posted in them.
-                  </p>
+                  {past.length > 2 ? (
+                    <InputGroup className="w-full bg-card sm:w-64">
+                      <InputGroupAddon>
+                        <Search aria-hidden />
+                      </InputGroupAddon>
+                      <InputGroupInput
+                        type="search"
+                        aria-label="Search seasons"
+                        placeholder="Search seasons"
+                        value={search}
+                        onChange={(event) => setSearch(event.target.value)}
+                      />
+                    </InputGroup>
+                  ) : null}
                 </div>
-                {past.length > 3 ? (
-                  <InputGroup className="w-full sm:w-64">
-                    <InputGroupAddon>
-                      <Search aria-hidden />
-                    </InputGroupAddon>
-                    <InputGroupInput
-                      type="search"
-                      aria-label="Search seasons"
-                      placeholder="Search seasons"
-                      value={search}
-                      onChange={(event) => setSearch(event.target.value)}
-                    />
-                  </InputGroup>
-                ) : null}
-              </div>
-              {past.length === 0 ? (
-                <p className="rounded-xl border border-dashed px-4 py-6 text-center text-[13px] text-muted-foreground">
-                  Your ended seasons will appear here.
-                </p>
-              ) : years.length === 0 ? (
-                <p className="rounded-xl border border-dashed px-4 py-6 text-center text-[13px] text-muted-foreground">
-                  No season matches “{search.trim()}”.
-                </p>
-              ) : (
-                years.map(([year, list]) => (
-                  <div key={year} className="grid gap-2">
-                    <h3 className="text-xs font-semibold tracking-wide text-muted-foreground">{year}</h3>
-                    <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                      {(list ?? []).map((season) => (
-                        <SeasonFolder
-                          key={season.id}
-                          season={season}
-                          onReopen={canReopen && season.id === latest?.id ? () => setDialog("reopen") : undefined}
-                        />
-                      ))}
-                    </ul>
-                  </div>
-                ))
-              )}
-            </section>
+                {past.length === 0 ? (
+                  <p className="rounded-xl border border-dashed bg-card px-4 py-8 text-center text-[13px] text-muted-foreground">
+                    Ended seasons appear here, read-only, with everything posted in them.
+                  </p>
+                ) : years.length === 0 ? (
+                  <p className="rounded-xl border border-dashed bg-card px-4 py-8 text-center text-[13px] text-muted-foreground">
+                    No season matches “{search.trim()}”.
+                  </p>
+                ) : (
+                  years.map(([year, list]) => (
+                    <div key={year} className="grid gap-3">
+                      <div className="flex items-center gap-3">
+                        <h3 className="text-xs font-semibold text-muted-foreground tabular-nums">{year}</h3>
+                        <span aria-hidden className="h-px flex-1 bg-border" />
+                      </div>
+                      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                        {(list ?? []).map((season) => (
+                          <SeasonCard
+                            key={season.id}
+                            season={season}
+                            onReopen={canReopen && season.id === latest?.id ? () => setDialog("reopen") : undefined}
+                          />
+                        ))}
+                      </ul>
+                    </div>
+                  ))
+                )}
+              </section>
+            ) : null}
           </div>
         )}
 
         {dialog === "start" && data && canManage ? <StartDialog data={data} onOpenChange={close} /> : null}
         {dialog === "edit" && current ? <EditDialog season={current} onOpenChange={close} /> : null}
-        {dialog === "end" && current ? <EndDialog season={current} onOpenChange={close} /> : null}
+        {dialog === "end" && ending ? (
+          <EndDialog
+            season={ending}
+            onOpenChange={close}
+            onStartNext={canManage ? () => setDialog("start") : undefined}
+          />
+        ) : null}
         {dialog === "reopen" && latest ? <ReopenDialog season={latest} onOpenChange={close} /> : null}
       </Page>
     </RequirePermission>

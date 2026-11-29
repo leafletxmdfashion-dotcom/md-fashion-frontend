@@ -226,9 +226,9 @@ function keyLabel(key: string): string {
 
 function LinkButton({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
   return (
-    <button type="button" className="text-xs text-link hover:underline" onClick={onClick}>
+    <Button type="button" variant="outline" size="xs" onClick={onClick}>
       {children}
-    </button>
+    </Button>
   );
 }
 
@@ -351,9 +351,14 @@ function EventSheet({
                   <DetailRow label={record?.label ?? "Record"}>
                     <span className="flex flex-wrap items-center gap-3">
                       {record ? (
-                        <Link href={record.href(event.record.id)} className="text-xs text-link hover:underline">
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          render={<Link href={record.href(event.record.id)} />}
+                          nativeButton={false}
+                        >
                           Open
-                        </Link>
+                        </Button>
                       ) : null}
                       <LinkButton onClick={() => pivot({ record: event.record!.id })}>All events for it</LinkButton>
                     </span>

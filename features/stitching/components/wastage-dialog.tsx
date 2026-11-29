@@ -36,7 +36,24 @@ import { AssigneePicker, type Assignee } from "./assignee-picker";
 const WORK_SUGGESTIONS = ["Full stitching", "Overlock", "Hemming", "Buttoning"];
 
 /** Sizes the factory uses, offered while typing; any size can be typed. */
-const SIZE_SUGGESTIONS = ["S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL", "20", "22", "24", "26", "28", "30", "32", "34"];
+const SIZE_SUGGESTIONS = [
+  "S",
+  "M",
+  "L",
+  "XL",
+  "2XL",
+  "3XL",
+  "4XL",
+  "5XL",
+  "20",
+  "22",
+  "24",
+  "26",
+  "28",
+  "30",
+  "32",
+  "34",
+];
 
 const STITCHING_FIRST: readonly string[] = ["KARIGAR", "STITCHING_SUPERVISOR"];
 
@@ -58,18 +75,29 @@ interface SizeRow {
 interface ItemGroup {
   key: number;
   item: string;
+  rate: string;
   sizes: SizeRow[];
 }
 
 let nextKey = 1;
 
-const sizeRow = (size = "", focus?: SizeRow["focus"]): SizeRow => ({ key: nextKey++, size, quantity: "", focus });
+const sizeRow = (size = "", focus?: SizeRow["focus"]): SizeRow => ({
+  key: nextKey++,
+  size,
+  quantity: "",
+  focus,
+});
 
-const itemGroup = (): ItemGroup => ({ key: nextKey++, item: "", sizes: [sizeRow(), sizeRow()] });
+const itemGroup = (): ItemGroup => ({
+  key: nextKey++,
+  item: "",
+  rate: "",
+  sizes: [sizeRow(), sizeRow()],
+});
 
 const filledSize = (row: SizeRow) => Boolean(row.size.trim() || row.quantity.trim());
 
-const filledGroup = (group: ItemGroup) => Boolean(group.item || group.sizes.some(filledSize));
+const filledGroup = (group: ItemGroup) => Boolean(group.item || group.rate.trim() || group.sizes.some(filledSize));
 
 const piecesOf = (row: SizeRow) => {
   const quantity = Number(row.quantity);
@@ -103,7 +131,10 @@ function ItemCard({
   const itemError = errors[`item.${group.key}`];
 
   const setSize = (key: number, patch: Partial<SizeRow>) =>
-    onChange({ ...group, sizes: group.sizes.map((row) => (row.key === key ? { ...row, ...patch } : row)) });
+    onChange({
+      ...group,
+      sizes: group.sizes.map((row) => (row.key === key ? { ...row, ...patch } : row)),
+    });
 
   // A known size fills the first blank row (else a new one) and moves on to its pieces.
   const addSize = (size = "") => {
@@ -123,34 +154,49 @@ function ItemCard({
       <div className="flex items-start gap-2.5 border-b p-3 sm:p-4">
         <span
           aria-hidden
-          className="mt-1.5 grid size-6 shrink-0 place-items-center rounded-full bg-muted text-xs font-semibold text-muted-foreground tabular-nums"
+          className="mt-7 grid size-6 shrink-0 place-items-center rounded-full bg-muted text-xs font-semibold text-muted-foreground tabular-nums"
         >
           {number}
         </span>
-        <div className="grid min-w-0 flex-1 gap-1">
-          <label htmlFor={`wastage-item-${group.key}`} className="sr-only">
-            Item {number}
-          </label>
-          <ItemPicker
-            id={`wastage-item-${group.key}`}
-            value={group.item}
-            onChange={(item) => onChange({ ...group, item })}
-            invalid={Boolean(itemError)}
-            canManage={canManage}
-          />
-          {itemError ? (
-            <p id={`wastage-item-${group.key}-error`} className="text-xs text-destructive">
-              {itemError}
-            </p>
-          ) : group.item && !article ? (
-            <p className="text-xs text-muted-foreground">New item: added when saved.</p>
-          ) : null}
+        <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,7rem)] items-start gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,10rem)]">
+          <div className="grid min-w-0 content-start gap-1.5">
+            <label htmlFor={`wastage-item-${group.key}`} className="text-[13px] font-medium text-foreground/90">
+              Item
+            </label>
+            <ItemPicker
+              id={`wastage-item-${group.key}`}
+              value={group.item}
+              onChange={(item) => onChange({ ...group, item })}
+              invalid={Boolean(itemError)}
+              canManage={canManage}
+            />
+            {itemError ? (
+              <p id={`wastage-item-${group.key}-error`} className="text-xs text-destructive">
+                {itemError}
+              </p>
+            ) : group.item && !article ? (
+              <p className="text-xs text-muted-foreground">New item: added when saved.</p>
+            ) : null}
+          </div>
+          <Field id={`wastage-rate-${group.key}`} label="Rate per piece" error={errors[`rate.${group.key}`]}>
+            <InputGroup>
+              <InputGroupAddon><InputGroupText>Rs</InputGroupText></InputGroupAddon>
+              <InputGroupInput
+                {...fieldProps(`wastage-rate-${group.key}`, errors[`rate.${group.key}`])}
+                aria-label={`Rate per piece, item ${number}`}
+                inputMode="decimal"
+                placeholder="Optional"
+                value={group.rate}
+                onChange={(event) => onChange({ ...group, rate: event.target.value })}
+              />
+            </InputGroup>
+          </Field>
         </div>
         <Button
           type="button"
           variant="ghost"
           size="icon-sm"
-          className="mt-0.5 text-muted-foreground hover:text-destructive"
+          className="mt-6 text-muted-foreground hover:text-destructive"
           aria-label={`Remove item ${number}`}
           disabled={!canRemove}
           onClick={onRemove}
@@ -207,7 +253,12 @@ function ItemCard({
                     className="text-muted-foreground"
                     aria-label={`Remove size, item ${number} row ${index + 1}`}
                     disabled={group.sizes.length === 1}
-                    onClick={() => onChange({ ...group, sizes: group.sizes.filter((item) => item.key !== row.key) })}
+                    onClick={() =>
+                      onChange({
+                        ...group,
+                        sizes: group.sizes.filter((item) => item.key !== row.key),
+                      })
+                    }
                   >
                     <X aria-hidden />
                   </Button>
@@ -278,7 +329,6 @@ export function WastageDialog({
   const make = useMakeFromWastage();
   const [assignee, setAssignee] = useState<Assignee>("");
   const [operation, setOperation] = useState("Full stitching");
-  const [rate, setRate] = useState("");
   const [entryDate, setEntryDate] = useState(todayISO());
   const [notes, setNotes] = useState("");
   const [groups, setGroups] = useState<ItemGroup[]>(() => [itemGroup()]);
@@ -308,13 +358,14 @@ export function WastageDialog({
 
     if (!operation.trim()) next.operation = "Enter the work, e.g. Full stitching.";
 
-    if (rate.trim() && !RATE.test(rate.trim())) next.rate = "Enter the rate per piece, e.g. 12.50, or leave it blank.";
-
     const itemsSeen = new Set<string>();
 
     for (const group of filled) {
       const sizes = group.sizes.filter(filledSize);
       const sizesSeen = new Set<string>();
+
+      if (group.rate.trim() && !RATE.test(group.rate.trim()))
+        next[`rate.${group.key}`] = "Enter a valid rate or leave it blank.";
 
       if (!group.item) next[`item.${group.key}`] = "Choose or add the item made.";
       else if (itemsSeen.has(nameKey(group.item)))
@@ -339,27 +390,28 @@ export function WastageDialog({
     }
 
     if (filled.length === 0) next.lines = "Add at least one item with its pieces.";
+    if (filled.reduce((sum, group) => sum + group.sizes.filter(filledSize).length, 0) > 200)
+      next.lines = "Add at most 200 size rows.";
 
     setErrors(next);
 
     if (Object.keys(next).length > 0) return;
 
-    // Every size of every item, in order; kept to map server errors back to the cards.
-    const sent = filled.flatMap((group) => group.sizes.filter(filledSize).map((row) => ({ group, row })));
-
     try {
       const entries = await make.mutateAsync({
         entryDate,
         operation: operation.trim(),
-        rate: rate.trim() ? Number(rate) : null,
         ...(assignee.startsWith("team:")
           ? { teamId: assignee.slice("team:".length) }
           : { karigarId: assignee.slice("karigar:".length) }),
         notes: notes.trim() || null,
-        lines: sent.map(({ group, row }) => ({
+        items: filled.map((group) => ({
           article: { name: group.item, code: null },
-          sizeLabel: row.size.trim(),
-          quantity: Number(row.quantity),
+          rate: group.rate.trim() ? Number(group.rate) : null,
+          sizes: group.sizes.filter(filledSize).map((row) => ({
+            sizeLabel: row.size.trim(),
+            quantity: Number(row.quantity),
+          })),
         })),
       });
       const made = entries.reduce((sum, entry) => sum + entry.pieces, 0);
@@ -379,17 +431,24 @@ export function WastageDialog({
       // Server paths name the sent lines by index; map them back to the card and size row.
       const mapped = Object.fromEntries(
         Object.entries(apiError?.details ?? {}).map(([path, messages]) => {
-          const match = /^lines\.(\d+)\.(\w+)/.exec(path);
-          const line = match ? sent[Number(match[1])] : undefined;
-          const key = !line
-            ? path === "teamId" || path === "karigarId"
+          const match = /^items\.(\d+)(?:\.sizes\.(\d+))?\.(\w+)/.exec(path);
+          const group = match ? filled[Number(match[1])] : undefined;
+          const row = group && match?.[2] !== undefined ? group.sizes.filter(filledSize)[Number(match[2])] : undefined;
+          const key = !group
+            ? path === "items"
+              ? "lines"
+              : path === "teamId" || path === "karigarId"
               ? "assignee"
               : path
-            : match![2] === "article"
-              ? `item.${line.group.key}`
-              : match![2] === "sizeLabel"
-                ? `size.${line.row.key}`
-                : `quantity.${line.row.key}`;
+            : match![3] === "article"
+              ? `item.${group.key}`
+              : match![3] === "rate"
+                ? `rate.${group.key}`
+                : row && match![3] === "sizeLabel"
+                  ? `size.${row.key}`
+                  : row
+                    ? `quantity.${row.key}`
+                    : path;
 
           return [key, messages[0] ?? ""];
         }),
@@ -497,26 +556,6 @@ export function WastageDialog({
                   placeholder="e.g. Full stitching"
                   maxLength={60}
                 />
-              </Field>
-              <Field
-                id="wastage-rate"
-                label="Rate per piece"
-                error={errors.rate}
-                description="Optional. Leave blank if not fixed yet."
-              >
-                <InputGroup>
-                  <InputGroupAddon>
-                    <InputGroupText>Rs</InputGroupText>
-                  </InputGroupAddon>
-                  <InputGroupInput
-                    {...fieldProps("wastage-rate", errors.rate)}
-                    inputMode="decimal"
-                    placeholder="e.g. 12.50"
-                    className="text-right tabular-nums"
-                    value={rate}
-                    onChange={(event) => setRate(event.target.value)}
-                  />
-                </InputGroup>
               </Field>
             </div>
             <Field id="wastage-notes" label="Notes" description="Optional">

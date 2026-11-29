@@ -51,11 +51,14 @@ export interface WastagePage {
 export interface WastageInput {
   entryDate: string;
   operation: string;
-  rate: number | null;
   teamId?: string;
   karigarId?: string;
   notes: string | null;
-  lines: { article: { id: string } | { name: string; code: null }; sizeLabel: string; quantity: number }[];
+  items: {
+    article: { id: string } | { name: string; code: null };
+    rate: number | null;
+    sizes: { sizeLabel: string; quantity: number }[];
+  }[];
 }
 
 const wastageKeys = {
@@ -71,7 +74,12 @@ const clean = (filters: Record<string, unknown>) =>
 
 export const wastageApi = {
   entries(filters: Record<string, unknown>, signal?: AbortSignal): Promise<WastagePage> {
-    return unwrap(api.get<ApiSuccess<WastagePage>>("/wastage/entries", { params: clean(filters), signal }));
+    return unwrap(
+      api.get<ApiSuccess<WastagePage>>("/wastage/entries", {
+        params: clean(filters),
+        signal,
+      }),
+    );
   },
 
   async entry(id: string, signal?: AbortSignal): Promise<WastageEntryDetail> {

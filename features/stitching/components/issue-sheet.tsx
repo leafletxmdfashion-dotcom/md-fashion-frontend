@@ -17,6 +17,7 @@ import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate } from "@/features/fabric/lib/format";
 import { moneyText } from "@/features/production/lib/format";
+import { useSeason } from "@/features/seasons/season-context";
 import { ApiError } from "@/lib/api-client";
 
 import { useIssue, useReverseIssue, useReverseReceipt, useSetIssueRate } from "../hooks/use-stitching";
@@ -101,7 +102,8 @@ export function IssueSheet({
   onOpenChange: (open: boolean) => void;
 }) {
   const { data: user } = useCurrentUser();
-  const query = useIssue(issueId ?? undefined);
+  const season = useSeason();
+  const query = useIssue(issueId ?? undefined, season?.archive ? season.season?.id : undefined);
   const [receiving, setReceiving] = useState(0);
   const [reversing, setReversing] = useState<Reversing>(null);
   const [rating, setRating] = useState(false);

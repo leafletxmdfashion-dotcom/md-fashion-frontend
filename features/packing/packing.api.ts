@@ -163,8 +163,8 @@ export const packingApi = {
   summary: (signal?: AbortSignal) => unwrap(api.get<ApiSuccess<PackingSummary>>("/packing/summary", { signal })),
   entries: (filters: ListFilters, signal?: AbortSignal) =>
     unwrap(api.get<ApiSuccess<PackingEntryPage>>("/packing/entries", { params: params(filters), signal })),
-  async entry(id: string, signal?: AbortSignal) {
-    return (await unwrap(api.get<ApiSuccess<{ entry: PackingEntry }>>(`/packing/entries/${id}`, { signal }))).entry;
+  async entry(id: string, signal?: AbortSignal, seasonId?: string) {
+    return (await unwrap(api.get<ApiSuccess<{ entry: PackingEntry }>>(`/packing/entries/${id}`, { signal, params: seasonId ? { seasonId } : undefined }))).entry;
   },
   lines: (filters: ListFilters, signal?: AbortSignal) =>
     unwrap(api.get<ApiSuccess<PackingLinePage>>("/packing/lines", { params: params(filters), signal })),
@@ -216,10 +216,10 @@ export const usePackingEntries = (filters: ListFilters) =>
     placeholderData: keepPreviousData,
   });
 
-export const usePackingEntry = (id: string | undefined) =>
+export const usePackingEntry = (id: string | undefined, seasonId?: string) =>
   useQuery({
-    queryKey: packingKeys.entry(id ?? ""),
-    queryFn: ({ signal }) => packingApi.entry(id!, signal),
+    queryKey: seasonId ? [...packingKeys.entry(id ?? ""), seasonId] : packingKeys.entry(id ?? ""),
+    queryFn: ({ signal }) => packingApi.entry(id!, signal, seasonId),
     enabled: Boolean(id),
   });
 

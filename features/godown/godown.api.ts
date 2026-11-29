@@ -334,11 +334,11 @@ export interface ImportInput {
 export const useImports = (filters: ListFilters) =>
   useQuery(listQuery<ImportPage>(keys.imports(filters), "/godown/imports", filters));
 
-export const useImport = (id: string | null) =>
+export const useImport = (id: string | null, seasonId?: string) =>
   useQuery({
-    queryKey: keys.import(id ?? ""),
+    queryKey: seasonId ? [...keys.import(id ?? ""), seasonId] : keys.import(id ?? ""),
     queryFn: async ({ signal }) =>
-      (await unwrap(api.get<ApiSuccess<{ import: VendorImportDetail }>>(`/godown/imports/${id}`, { signal }))).import,
+      (await unwrap(api.get<ApiSuccess<{ import: VendorImportDetail }>>(`/godown/imports/${id}`, { signal, params: seasonId ? { seasonId } : undefined }))).import,
     enabled: Boolean(id),
   });
 

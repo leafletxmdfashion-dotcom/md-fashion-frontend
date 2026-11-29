@@ -187,9 +187,11 @@ export function StepThaan({
                 />
                 {weighed ? (
                   typed ? (
-                    <button
+                    <Button
                       type="button"
-                      className="mt-1 block w-full text-right text-xs font-medium text-link hover:underline"
+                      variant="outline"
+                      size="xs"
+                      className="mt-1 ml-auto flex"
                       title={`Go back to the number that fits by ${measure}`}
                       onClick={() => {
                         form.setValue(`rolls.${index}.confirmedLayers`, "", { shouldDirty: true });
@@ -197,7 +199,7 @@ export function StepThaan({
                       }}
                     >
                       Reset to {result.estimatedPala}
-                    </button>
+                    </Button>
                   ) : (
                     <p className="mt-1 text-right text-xs text-muted-foreground">
                       Auto · fits <span aria-label="Estimated Pala">{result.estimatedPala}</span>

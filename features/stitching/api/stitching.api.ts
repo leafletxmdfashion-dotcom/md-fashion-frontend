@@ -66,8 +66,8 @@ export const stitchingApi = {
     return unwrap(api.get<ApiSuccess<IssuePage>>("/stitching/issues", { params: params(filters), signal }));
   },
 
-  async issue(id: string, signal?: AbortSignal): Promise<IssueDetail> {
-    return (await unwrap(api.get<ApiSuccess<{ issue: IssueDetail }>>(`/stitching/issues/${id}`, { signal }))).issue;
+  async issue(id: string, signal?: AbortSignal, seasonId?: string): Promise<IssueDetail> {
+    return (await unwrap(api.get<ApiSuccess<{ issue: IssueDetail }>>(`/stitching/issues/${id}`, { signal, params: seasonId ? { seasonId } : undefined }))).issue;
   },
 
   /** One issue per team, posted together. */
