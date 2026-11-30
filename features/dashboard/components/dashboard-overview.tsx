@@ -260,11 +260,19 @@ function FlowTooltip({ active, payload, label, bucket }: TipProps) {
 }
 
 /** Pieces moved per day or week: one line per flow, crosshair tooltip, table view for exact numbers. */
-export function FlowChart({ data, bucket }: { data: NonNullable<Dashboard["flow"]>; bucket: "day" | "week" }) {
+export function FlowChart({
+  data,
+  bucket,
+  visibleFlows = FLOWS,
+}: {
+  data: NonNullable<Dashboard["flow"]>;
+  bucket: "day" | "week";
+  visibleFlows?: Flow[];
+}) {
   const [hidden, setHidden] = useState<Set<Flow>>(new Set());
   const [view, setView] = useState<"chart" | "table">("chart");
-  const shown = FLOWS.filter((flow) => !hidden.has(flow));
-  const empty = FLOWS.every((flow) => data.totals[flow] === 0);
+  const shown = visibleFlows.filter((flow) => !hidden.has(flow));
+  const empty = visibleFlows.every((flow) => data.totals[flow] === 0);
 
   const toggle = (flow: Flow) =>
     setHidden((now) => {
@@ -294,7 +302,7 @@ export function FlowChart({ data, bucket }: { data: NonNullable<Dashboard["flow"
       }
     >
       <ul className="mb-3 flex flex-wrap gap-2" aria-label="Flows">
-        {FLOWS.map((flow) => (
+        {visibleFlows.map((flow) => (
           <li key={flow}>
             <button
               type="button"
@@ -325,7 +333,7 @@ export function FlowChart({ data, bucket }: { data: NonNullable<Dashboard["flow"
             <thead className="sticky top-0 bg-surface-subtle text-xs text-muted-foreground">
               <tr>
                 <th className="px-3 py-2 text-left font-medium">{bucket === "week" ? "Week of" : "Day"}</th>
-                {FLOWS.map((flow) => (
+                {visibleFlows.map((flow) => (
                   <th key={flow} className="px-3 py-2 text-right font-medium">
                     {FLOW[flow].label}
                   </th>
@@ -336,7 +344,7 @@ export function FlowChart({ data, bucket }: { data: NonNullable<Dashboard["flow"
               {[...data.series].reverse().map((point) => (
                 <tr key={point.date}>
                   <td className="px-3 py-1.5">{dayLabel(point.date)}</td>
-                  {FLOWS.map((flow) => (
+                  {visibleFlows.map((flow) => (
                     <td key={flow} className="px-3 py-1.5 text-right tabular-nums">
                       {n(point[flow])}
                     </td>
@@ -351,7 +359,7 @@ export function FlowChart({ data, bucket }: { data: NonNullable<Dashboard["flow"
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={data.series} margin={{ top: 8, right: 8, bottom: 0, left: -12 }}>
               <defs>
-                {FLOWS.map((flow) => (
+                {visibleFlows.map((flow) => (
                   <linearGradient key={flow} id={`flow-${flow}`} x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor={FLOW[flow].color} stopOpacity={0.16} />
                     <stop offset="100%" stopColor={FLOW[flow].color} stopOpacity={0} />

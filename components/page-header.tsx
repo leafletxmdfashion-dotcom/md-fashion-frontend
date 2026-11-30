@@ -69,6 +69,7 @@ export function Page({
   description,
   actions,
   back,
+  showPageHeading = true,
   children,
 }: {
   title: string;
@@ -76,6 +77,8 @@ export function Page({
   actions?: React.ReactNode;
   /** A detail page's way back to its list, shown left of the title. */
   back?: { href: string; label: string };
+  /** Hide the standard heading when the page content provides its own primary title. */
+  showPageHeading?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -83,7 +86,7 @@ export function Page({
       <Topbar title={title} />
       <div className="grid w-full flex-1 content-start gap-6 p-4 sm:p-6 xl:p-7">
         <SeasonBanner />
-        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        {showPageHeading ? <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
           {/* The description wraps first, so actions keep their place at the top right. */}
           <div className="flex min-w-0 flex-1 basis-md items-start gap-3">
             {back ? (
@@ -104,7 +107,7 @@ export function Page({
             </div>
           </div>
           {actions ? <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div> : null}
-        </div>
+        </div> : null}
         <div className="min-w-0">{children}</div>
       </div>
     </>

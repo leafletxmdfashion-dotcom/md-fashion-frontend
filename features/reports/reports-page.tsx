@@ -3,27 +3,16 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
-  Calculator,
   ChartNoAxesCombined,
-  ChevronRight,
   Download,
-  Layers,
   Loader2,
-  Package,
   Printer,
-  RotateCcw,
-  Scissors,
-  Shirt,
-  Users,
-  type LucideIcon,
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { Page } from "@/components/page-header";
-import { SearchInput } from "@/components/search-input";
 import { EmptyState, ErrorState } from "@/components/states";
-import { StatusChip, type StatusTone } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -36,11 +25,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { RequirePermission } from "@/features/auth/components/require-permission";
 import { formatDate, todayISO } from "@/features/fabric/lib/format";
 import { useLots } from "@/features/production/hooks/use-production";
-import { moneyText } from "@/features/production/lib/format";
 import { useSettings } from "@/features/settings/settings.api";
 import { useSeason } from "@/features/seasons/season-context";
 import { useUrlFilters } from "@/hooks/use-url-filters";
@@ -48,40 +35,13 @@ import { api, ApiError, unwrap, type ApiSuccess } from "@/lib/api-client";
 import { downloadServerCsv } from "@/lib/csv";
 import { cn } from "@/lib/utils";
 
+import { ReportsOverview } from "./components/reports-overview";
+import { ReportTable } from "./components/report-table";
+import { ReportsCategoryPage } from "./components/reports-category-page";
+import { reportCategoryBySlug } from "./lib/report-categories";
+import type { ReportData, ReportMeta } from "./reports.types";
+
 // Mirrors md_backend/src/modules/reports: every report is computed live from posted records.
-
-interface ReportMeta {
-  key: string;
-  group: string;
-  title: string;
-  description: string;
-  dated: boolean;
-  byLot: boolean;
-}
-
-interface Column {
-  key: string;
-  label: string;
-  type: "text" | "number" | "money" | "date";
-  total?: boolean;
-}
-
-interface ReportData {
-  report: ReportMeta;
-  columns: Column[];
-  rows: Record<string, string | number | null>[];
-  totals: Record<string, number>;
-}
-
-const GROUP_ICON: Record<string, LucideIcon> = {
-  Fabric: Layers,
-  Production: Scissors,
-  Stitching: Shirt,
-  Workers: Users,
-  Quality: RotateCcw,
-  Finishing: Package,
-  Management: Calculator,
-};
 
 const monthStart = () => `${todayISO().slice(0, 8)}01`;
 
@@ -124,158 +84,21 @@ const presetOf = (from: string, to: string) =>
     return range.from === from && range.to === to;
   })?.value ?? "custom";
 
-const isNumeric = (column: Column) => column.type === "number" || column.type === "money";
-
-/** Long free text wraps; names, codes and dates stay on one line (the table scrolls instead). */
-const WRAPS = new Set(["reason", "change", "record", "description", "check", "details"]);
-
-const STATUS_TONE: [RegExp, StatusTone][] = [
-  [/out of stock|reject|revers|cancel|mismatch/i, "danger"],
-  [/low|pending/i, "warning"],
-  [/active|progress/i, "info"],
-  [/^ok$|approv|complete|done|^balanced$/i, "success"],
-];
-
-const statusTone = (value: string): StatusTone =>
-  STATUS_TONE.find(([pattern]) => pattern.test(value))?.[1] ?? "neutral";
-
-function cell(column: Column, value: string | number | null | undefined) {
-  if (value === null || value === undefined || value === "") return "—";
-
-  if (column.type === "money") return moneyText(value);
-
-  if (column.type === "number") return Number(value).toLocaleString("en-IN", { maximumFractionDigits: 3 });
-
-  if (column.type === "date") return formatDate(String(value));
-
-  return String(value);
-}
-
 /** Opens a report (or the catalog) as a new history entry, so Back returns to where you were. */
-function openReport(key: string | null) {
-  const next = new URLSearchParams(key ? window.location.search : "");
+function openReport(key: string | null, category?: string) {
+  const next = key || category ? new URLSearchParams(window.location.search) : new URLSearchParams();
 
-  if (key) next.set("report", key);
+  if (key) {
+    next.set("report", key);
+  } else if (category) {
+    next.delete("report");
+    next.set("category", category);
+  }
 
   window.history.pushState(null, "", next.size ? `?${next.toString()}` : window.location.pathname);
 }
 
-function ReportTable({ data }: { data: ReportData }) {
-  const hasTotals = data.columns.some((column) => column.total);
-
-  return (
-    <Table className="text-[13px] print:text-[11px]">
-      <TableHeader>
-        <TableRow className="hover:bg-transparent">
-          {data.columns.map((column) => (
-            <TableHead
-              key={column.key}
-              scope="col"
-              className={cn("text-[11px] tracking-wider uppercase", isNumeric(column) && "text-right")}
-            >
-              {column.label}
-            </TableHead>
-          ))}
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {data.rows.map((row, index) => (
-          <TableRow key={index}>
-            {data.columns.map((column) => {
-              const value = row[column.key];
-
-              return (
-                <TableCell
-                  key={column.key}
-                  className={cn(
-                    isNumeric(column) && "text-right tabular-nums",
-                    WRAPS.has(column.key) && "max-w-80 min-w-48 whitespace-normal",
-                  )}
-                >
-                  {column.key === "status" && value ? (
-                    <StatusChip tone={statusTone(String(value))}>{String(value)}</StatusChip>
-                  ) : (
-                    cell(column, value)
-                  )}
-                </TableCell>
-              );
-            })}
-          </TableRow>
-        ))}
-      </TableBody>
-      {hasTotals ? (
-        <TableFooter>
-          <TableRow className="font-semibold hover:bg-transparent">
-            {data.columns.map((column, index) => (
-              <TableCell key={column.key} className={cn(isNumeric(column) && "text-right tabular-nums")}>
-                {index === 0 ? "Total" : column.total ? cell(column, data.totals[column.key] ?? 0) : ""}
-              </TableCell>
-            ))}
-          </TableRow>
-        </TableFooter>
-      ) : null}
-    </Table>
-  );
-}
-
-function Catalog({ reports }: { reports: ReportMeta[] }) {
-  const [find, setFind] = useState("");
-  const needle = find.toLowerCase();
-  const shown = needle
-    ? reports.filter((item) => `${item.group} ${item.title} ${item.description}`.toLowerCase().includes(needle))
-    : reports;
-  const groups = [...new Set(shown.map((item) => item.group))];
-
-  return (
-    <div className="grid gap-6">
-      <SearchInput
-        label="Find a report"
-        placeholder="Find a report…"
-        value={find}
-        onChange={setFind}
-        className="max-w-sm"
-      />
-      {groups.map((group) => {
-        const Icon = GROUP_ICON[group] ?? ChartNoAxesCombined;
-
-        return (
-          <section key={group} aria-labelledby={`group-${group}`} className="grid gap-2.5">
-            <h2 id={`group-${group}`} className="flex items-center gap-2 text-[13px] font-semibold">
-              <Icon className="size-4 text-muted-foreground" aria-hidden />
-              {group}
-            </h2>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {shown
-                .filter((item) => item.group === group)
-                .map((item) => (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => openReport(item.key)}
-                    className="group/report flex items-start justify-between gap-3 rounded-lg border bg-card p-4 text-left transition-colors outline-none hover:border-input hover:bg-accent/40 focus-visible:ring-3 focus-visible:ring-ring/40"
-                  >
-                    <span className="grid gap-1">
-                      <span className="text-sm font-semibold">{item.title}</span>
-                      <span className="text-[13px] text-muted-foreground">{item.description}</span>
-                    </span>
-                    <ChevronRight
-                      className="mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform group-hover/report:translate-x-0.5 motion-reduce:transition-none"
-                      aria-hidden
-                    />
-                  </button>
-                ))}
-            </div>
-          </section>
-        );
-      })}
-      {shown.length === 0 ? (
-        <EmptyState icon={ChartNoAxesCombined} title="No report matches" description="Try another word." />
-      ) : null}
-    </div>
-  );
-}
-
-function ReportView({ meta, reports }: { meta: ReportMeta; reports: ReportMeta[] }) {
+function ReportView({ meta, reports, category }: { meta: ReportMeta; reports: ReportMeta[]; category?: string }) {
   const settings = useSettings();
   const url = useUrlFilters(["report", "from", "to", "lot"]);
   const [exporting, setExporting] = useState(false);
@@ -326,12 +149,12 @@ function ReportView({ meta, reports }: { meta: ReportMeta; reports: ReportMeta[]
             variant="ghost"
             size="sm"
             className="-ml-2.5 w-fit text-muted-foreground print:hidden"
-            onClick={() => openReport(null)}
+            onClick={() => openReport(null, category)}
           >
             <ArrowLeft aria-hidden />
-            All reports
+            {category ? "Back to reports area" : "All report areas"}
           </Button>
-          <h2 className="font-heading text-lg font-semibold">{meta.title}</h2>
+          <h1 className="font-heading text-2xl font-bold tracking-tight sm:text-3xl">{meta.title}</h1>
           <p className="text-[13px] text-muted-foreground">
             {meta.description}
             {meta.dated ? ` ${formatDate(from)} – ${formatDate(to)}.` : " As of today."}
@@ -491,7 +314,7 @@ function ReportView({ meta, reports }: { meta: ReportMeta; reports: ReportMeta[]
 }
 
 function Reports() {
-  const url = useUrlFilters(["report"]);
+  const url = useUrlFilters(["report", "category"]);
   const catalog = useQuery({
     queryKey: ["reports", "catalog"],
     queryFn: async ({ signal }) =>
@@ -524,8 +347,12 @@ function Reports() {
   }
 
   const meta = catalog.data.find((report) => report.key === url.filters.report);
+  const category = reportCategoryBySlug(catalog.data, url.filters.category);
 
-  return meta ? <ReportView key={meta.key} meta={meta} reports={catalog.data} /> : <Catalog reports={catalog.data} />;
+  if (meta) return <ReportView key={meta.key} meta={meta} reports={catalog.data} category={category?.slug} />;
+  if (category) return <ReportsCategoryPage key={category.slug} category={category} allReports={catalog.data} />;
+
+  return <ReportsOverview reports={catalog.data} />;
 }
 
 export function ReportsPage() {
@@ -534,6 +361,7 @@ export function ReportsPage() {
       <Page
         title="Reports"
         description="Worked out live from the same records the screens use. Print or export any of them."
+        showPageHeading={false}
       >
         <Reports />
       </Page>
