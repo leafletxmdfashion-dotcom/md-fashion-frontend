@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
 import { SuggestInput } from "@/components/form/suggest-input";
+import { DateField } from "@/components/ui/date-field";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -23,12 +24,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { todayISO } from "@/features/fabric/lib/format";
+import { useKarigarOptions } from "@/features/production/hooks/use-production";
 import { ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 
 import { useAvailableLots, useCreateIssue, useLotBalance, useTeams } from "../hooks/use-stitching";
 import { issueNumber, pieces } from "../lib/format";
 import type { BalanceRow } from "../types/stitching.types";
+import { AssigneePicker, type Assignee } from "./assignee-picker";
 
 const MAX_TEAMS = 10;
 
@@ -45,15 +48,20 @@ const WORK_SUGGESTIONS = [
 // Bulk: one row per size, every colour together.
 const lineKey = (row: Pick<BalanceRow, "size">) => row.size;
 
-/** A team the pieces go to, with how many of each size it gets (as typed). */
+/** A team or karigar the pieces go to, with how many of each size they get (as typed). */
 interface Slot {
-  teamId: string;
+  teamId: Assignee;
   quantities: Record<string, string>;
 }
 
+/** Stitching people first in the karigar list. */
+const STITCHING_FIRST: readonly string[] = ["KARIGAR", "STITCHING_SUPERVISOR"];
+
+const RATE = /^\d{1,5}(\.\d{1,2})?$/;
+
 const count = (text: string | undefined) => (text?.trim() ? Number(text) : 0);
 
-const emptySlot = (teamId = ""): Slot => ({ teamId, quantities: {} });
+const emptySlot = (teamId: Assignee = ""): Slot => ({ teamId, quantities: {} });
 
 /** Every waiting piece, divided as evenly as possible; the first teams take any remainder. */
 function divideAll(rows: BalanceRow[], slots: Slot[]): Slot[] {
@@ -86,14 +94,15 @@ export function IssueDialog({
   onIssued: (issueId: string) => void;
 }) {
   const lots = useAvailableLots("");
-  const teams = useTeams({ activeOnly: true });
+  const teams = useTeams({ activeOnly: true, kind: "JOGADI" });
+  const karigars = useKarigarOptions();
   const create = useCreateIssue();
   const [lotId, setLotId] = useState(defaultLotId);
   const [operation, setOperation] = useState("Full stitching");
   const [rate, setRate] = useState("");
   const [issueDate, setIssueDate] = useState(todayISO());
   const [notes, setNotes] = useState("");
-  const [slots, setSlots] = useState<Slot[]>([emptySlot(defaultTeamId)]);
+  const [slots, setSlots] = useState<Slot[]>([emptySlot(defaultTeamId ? `team:${defaultTeamId}` : "")]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const balance = useLotBalance(lotId || undefined);
@@ -106,7 +115,15 @@ export function IssueDialog({
     label: `${item.lotNumber} · ${item.articleName}`,
   }));
 
-  const teamName = (teamId: string) => teams.data?.find((team) => team.id === teamId)?.name ?? "";
+  const people = [...(karigars.data ?? [])].sort(
+    (a, b) =>
+      Number(STITCHING_FIRST.includes(b.category)) - Number(STITCHING_FIRST.includes(a.category)) ||
+      a.name.localeCompare(b.name),
+  );
+  const teamName = (assignee: Assignee) =>
+    assignee.startsWith("team:")
+      ? (teams.data?.find((team) => `team:${team.id}` === assignee)?.name ?? "")
+      : (people.find((person) => `karigar:${person.id}` === assignee)?.name ?? "");
   const divided = slots.length > 1;
 
   const slotTotal = (slot: Slot) =>
@@ -140,13 +157,13 @@ export function IssueDialog({
 
     if (!operation.trim()) next.operation = "Enter the work, e.g. Full stitching.";
 
-    if (!/^\d{1,5}(\.\d{1,2})?$/.test(rate.trim())) next.rate = "Enter the rate per piece, e.g. 12.50.";
+    if (rate.trim() && !RATE.test(rate.trim())) next.rate = "Enter the rate per piece, e.g. 12.50, or leave it blank.";
 
     slots.forEach((slot, index) => {
-      if (!slot.teamId) next[`team.${index}`] = "Choose a team.";
+      if (!slot.teamId) next[`team.${index}`] = "Choose a team or a karigar.";
       else if (slots.findIndex((other) => other.teamId === slot.teamId) !== index)
         next[`team.${index}`] = "Chosen twice.";
-      else if (divided && lotId && slotTotal(slot) === 0) next[`team.${index}`] = "Give this team some pieces.";
+      else if (divided && lotId && slotTotal(slot) === 0) next[`team.${index}`] = "Give them some pieces.";
     });
 
     for (const row of waiting) {
@@ -173,11 +190,13 @@ export function IssueDialog({
       const issues = await create.mutateAsync({
         lotId,
         operation: operation.trim(),
-        rate: Number(rate),
+        rate: rate.trim() ? Number(rate) : null,
         issueDate,
         notes: notes.trim() || null,
         teams: sent.map((entry) => ({
-          teamId: entry.teamId,
+          ...(entry.teamId.startsWith("karigar:")
+            ? { karigarId: entry.teamId.slice("karigar:".length) }
+            : { teamId: entry.teamId.slice("team:".length) }),
           lines: entry.rows.map((row) => ({
             sizeLabel: row.size,
             quantity: count(entry.slot.quantities[lineKey(row)]),
@@ -188,7 +207,7 @@ export function IssueDialog({
       toast.success(
         issues.length === 1
           ? `${issueNumber(issues[0]!.number)}: ${pieces(total)} issued to ${issues[0]!.team.name}.`
-          : `${pieces(total)} divided between ${issues.length} teams: ${issues.map((issue) => `${issueNumber(issue.number)} ${issue.team.name}`).join(", ")}.`,
+          : `${pieces(total)} divided ${issues.length} ways: ${issues.map((issue) => `${issueNumber(issue.number)} ${issue.team.name}`).join(", ")}.`,
       );
 
       if (issues.length === 1) onIssued(issues[0]!.id);
@@ -219,7 +238,7 @@ export function IssueDialog({
         <DialogHeader>
           <DialogTitle>Issue to Jogadi</DialogTitle>
           <DialogDescription>
-            Give cut pieces to a stitching team, or divide them between teams. Only pieces still waiting can be issued.
+            Give cut pieces to a stitching team or one karigar, or divide them. Only pieces still waiting can be issued.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-5">
@@ -273,7 +292,12 @@ export function IssueDialog({
                 maxLength={60}
               />
             </Field>
-            <Field id="issue-rate" label="Rate per piece" error={errors.rate} description="Paid for every Good piece">
+            <Field
+              id="issue-rate"
+              label="Rate per piece"
+              error={errors.rate}
+              description="Optional. Leave blank if not fixed yet, and set it later from the issue."
+            >
               <InputGroup>
                 <InputGroupAddon>
                   <InputGroupText>Rs</InputGroupText>
@@ -289,70 +313,45 @@ export function IssueDialog({
               </InputGroup>
             </Field>
             <Field id="issue-date" label="Date">
-              <Input
+              <DateField
                 id="issue-date"
-                type="date"
                 max={todayISO()}
                 value={issueDate}
-                onChange={(event) => setIssueDate(event.target.value)}
+                onChange={(value) => setIssueDate(value)}
               />
             </Field>
           </div>
 
           <fieldset className="grid gap-2">
             <legend className="mb-1 text-[13px] font-medium text-foreground/90">
-              {divided ? "Divide between teams" : "Jogadi team"}
+              {divided ? "Divide between teams or karigars" : "Jogadi team or one karigar"}
             </legend>
             <div className="grid gap-2 sm:grid-cols-2">
               {slots.map((slot, index) => {
                 const error = errors[`team.${index}`];
-                const team = teams.data?.find((item) => item.id === slot.teamId);
-
-                const options = (teams.data ?? []).filter(
-                  (item) => item.id === slot.teamId || !slots.some((other) => other.teamId === item.id),
-                );
+                const team = teams.data?.find((item) => `team:${item.id}` === slot.teamId);
+                const person = people.find((item) => `karigar:${item.id}` === slot.teamId);
 
                 return (
                   <div key={index} className="grid gap-1">
                     <div className="flex items-center gap-1.5">
-                      <Select
-                        items={options.map((item) => ({
-                          value: item.id,
-                          label: item.name,
-                        }))}
-                        value={slot.teamId || null}
-                        onValueChange={(value) => updateSlot(index, { teamId: value ?? "" })}
-                      >
-                        <SelectTrigger
-                          className="w-full"
-                          aria-label={divided ? `Team ${index + 1}` : "Jogadi team"}
-                          aria-invalid={error ? true : undefined}
-                        >
-                          <SelectValue placeholder={teams.isLoading ? "Loading…" : "Choose a team"} />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {options.map((item) => (
-                            <SelectItem
-                              key={item.id}
-                              value={item.id}
-                              description={
-                                <>
-                                  {item.members.length} member
-                                  {item.members.length === 1 ? "" : "s"}
-                                </>
-                              }
-                            >
-                              {item.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      <AssigneePicker
+                        value={slot.teamId}
+                        onChange={(teamId) => updateSlot(index, { teamId })}
+                        teams={teams.data ?? []}
+                        people={people}
+                        taken={slots.map((other) => other.teamId)}
+                        invalid={Boolean(error)}
+                        loading={teams.isLoading || karigars.isLoading}
+                        teamsHref="/teams?kind=JOGADI"
+                        aria-label={divided ? `Team or karigar ${index + 1}` : "Jogadi team or karigar"}
+                      />
                       {divided ? (
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon-sm"
-                          aria-label={`Remove ${team?.name ?? `team ${index + 1}`}`}
+                          aria-label={`Remove ${team?.name ?? person?.name ?? `team ${index + 1}`}`}
                           onClick={() => setSlots((current) => current.filter((_, at) => at !== index))}
                         >
                           <X aria-hidden />
@@ -360,14 +359,15 @@ export function IssueDialog({
                       ) : null}
                     </div>
                     <p className={cn("text-xs", error ? "text-destructive" : "text-muted-foreground")}>
-                      {error || (team ? team.members.map((member) => member.name).join(", ") : "")}
+                      {error ||
+                        (team ? team.members.map((member) => member.name).join(", ") : person ? "Working alone" : "")}
                     </p>
                   </div>
                 );
               })}
             </div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              {slots.length < Math.min(MAX_TEAMS, teams.data?.length ?? 0) ? (
+              {slots.length < Math.min(MAX_TEAMS, (teams.data?.length ?? 0) + people.length) ? (
                 <Button
                   type="button"
                   variant="ghost"
@@ -375,14 +375,14 @@ export function IssueDialog({
                   onClick={() => setSlots((current) => [...current, emptySlot()])}
                 >
                   <Plus aria-hidden />
-                  {divided ? "Add another team" : "Divide with another team"}
+                  {divided ? "Add another team or karigar" : "Divide with another team or karigar"}
                 </Button>
               ) : null}
               {teams.data?.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  No active teams.{" "}
-                  <Link href="/jogadi" className="text-link hover:underline">
-                    Create one in Jogadi Teams
+                  No active teams: pick one karigar, or{" "}
+                  <Link href="/teams?kind=JOGADI" className="text-link hover:underline">
+                    create a team
                   </Link>
                   .
                 </p>
@@ -504,7 +504,7 @@ export function IssueDialog({
               {total > 0 ? (
                 <>
                   <strong className="text-foreground tabular-nums">{pieces(total)}</strong> to issue
-                  {divided ? ` to ${slots.length} teams` : ""}
+                  {divided ? `, divided ${slots.length} ways` : ""}
                 </>
               ) : null}
             </p>
@@ -514,7 +514,7 @@ export function IssueDialog({
               </Button>
               <Button type="submit" disabled={create.isPending}>
                 {create.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-                {divided ? "Issue to teams" : "Issue pieces"}
+                {divided ? "Issue divided" : "Issue pieces"}
               </Button>
             </div>
           </DialogFooter>

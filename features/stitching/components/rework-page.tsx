@@ -4,11 +4,13 @@ import { Ban, Loader2, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { factoryDay } from "@/lib/dates";
 import { DataTable, useDataTableState, type DataColumn } from "@/components/data-table/data-table";
 import { Field } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
 import { Page } from "@/components/page-header";
 import { StatusChip } from "@/components/status-chip";
+import { DateField } from "@/components/ui/date-field";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -21,7 +23,7 @@ import {
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsCount, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RequirePermission } from "@/features/auth/components/require-permission";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
@@ -47,7 +49,7 @@ const REWORK_COLUMNS: DataColumn<ReworkItem>[] = [
     cell: (item) => (
       <>
         <p className="font-mono text-xs">{reworkNumber(item.number)}</p>
-        <p className="text-xs text-muted-foreground">{formatDate(item.createdAt.slice(0, 10))}</p>
+        <p className="text-xs text-muted-foreground">{formatDate(factoryDay(item.createdAt))}</p>
       </>
     ),
   },
@@ -127,6 +129,7 @@ const REJECT_COLUMNS: DataColumn<RejectRow>[] = [
     header: "Date",
     sortable: true,
     filter: { type: "date" },
+    season: true,
     skeleton: { width: "w-20" },
     cell: (row) => (
       <>
@@ -319,12 +322,11 @@ function ResolveDialog({ item, onOpenChange }: { item: ReworkItem; onOpenChange:
               />
             </Field>
             <Field id="rework-date" label="Date">
-              <Input
+              <DateField
                 id="rework-date"
-                type="date"
                 max={todayISO()}
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
+                onChange={(value) => setDate(value)}
               />
             </Field>
           </div>
@@ -510,11 +512,11 @@ export function ReworkPage() {
             <TabsList>
               <TabsTrigger value="rework">
                 Rework
-                <TabCount value={toFix} label="pieces to fix" />
+                <TabsCount value={toFix} label="pieces to fix" />
               </TabsTrigger>
               <TabsTrigger value="rejects">
                 Rejects
-                <TabCount value={rejected} label="pieces rejected" />
+                <TabsCount value={rejected} label="pieces rejected" />
               </TabsTrigger>
             </TabsList>
           </Tabs>
@@ -522,18 +524,5 @@ export function ReworkPage() {
         </div>
       </Page>
     </RequirePermission>
-  );
-}
-
-function TabCount({ value, label }: { value: number | undefined; label: string }) {
-  if (!value) return null;
-
-  return (
-    <span
-      aria-label={`${value} ${label}`}
-      className="rounded-full bg-muted-foreground/10 px-1.5 text-xs font-medium text-muted-foreground tabular-nums in-data-active:bg-current/15 in-data-active:text-inherit"
-    >
-      {value.toLocaleString("en-IN")}
-    </span>
   );
 }

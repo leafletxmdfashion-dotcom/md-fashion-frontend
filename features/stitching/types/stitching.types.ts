@@ -6,32 +6,43 @@ export type SplitMethod = "EQUAL" | "PERCENT" | "AMOUNT";
 
 export type ReworkStatus = "PENDING" | "ASSIGNED" | "IN_PROGRESS" | "COMPLETED" | "FAILED" | "CANCELLED";
 
+export type TeamKind = "JOGADI" | "PACKING";
+
 export interface TeamMember {
   karigarId: string;
+  /** K-001 */
+  code: string;
   name: string;
   category: KarigarCategory;
   active: boolean;
-  /** Null for every member: earnings split equally. */
-  sharePercent: number | null;
   joinedAt: string;
 }
 
+/** A team of karigars: Jogadi (stitching) or Packing. Earnings split equally over the members. */
 export interface JogadiTeam {
   id: string;
   code: string;
+  kind: TeamKind;
   name: string;
   active: boolean;
   notes: string | null;
+  createdAt: string;
   members: TeamMember[];
-  /** Pieces issued to the team and not yet received back. */
+  /** Jogadi: pieces issued to the team and not yet received back. */
   piecesHeld: number;
+  /** Packing: pieces the team packed this month. */
+  packedThisMonth: number;
 }
 
+export type Team = JogadiTeam;
+
 export interface TeamInput {
+  /** Chosen once, when the team is made. */
+  kind?: TeamKind;
   name: string;
   active: boolean;
   notes: string | null;
-  members: { karigarId: string; sharePercent: number | null }[];
+  members: { karigarId: string }[];
 }
 
 export interface AvailableLot {
@@ -68,7 +79,11 @@ export interface IssueListItem {
   operation: string;
   /** Null without permission to see money. */
   rate: string | null;
-  team: { id: string; name: string };
+  /** True while the rate per piece is still to be set: nothing is paid yet. */
+  ratePending: boolean;
+  /** Team id is null when the work went to one karigar (karigarId); name is the team's or the karigar's. */
+  team: { id: string | null; name: string };
+  karigarId: string | null;
   lot: { id: string; lotNumber: string; articleName: string };
   issued: number;
   received: number;
@@ -78,7 +93,8 @@ export interface IssueListItem {
 export interface IssuePage {
   issues: IssueListItem[];
   total: number;
-  summary: { wip: number; open: number };
+  /** ratePending: posted issues whose rate is still to be set (whatever the filters). */
+  summary: { wip: number; open: number; ratePending: number };
 }
 
 export interface Reversal {
@@ -127,10 +143,14 @@ export interface IssueDetail {
   date: string;
   operation: string;
   rate: string | null;
+  ratePending: boolean;
+  /** Every rate set or change, oldest first; null without permission to see money. */
+  rateChanges: RateChange[] | null;
   splitMethod: "EQUAL" | "PERCENT";
   notes: string | null;
   lot: { id: string; lotNumber: string; articleName: string; status: string };
-  team: { id: string; name: string };
+  team: { id: string | null; name: string };
+  karigarId: string | null;
   members: { karigarId: string; name: string; sharePercent: number | null }[];
   lines: IssueLine[];
   receipts: Receipt[];
@@ -143,10 +163,28 @@ export interface IssueDetail {
 export interface IssueInput {
   lotId: string;
   operation: string;
-  rate: number;
+  /** Null = rate pending: set it later from the issue. */
+  rate: number | null;
   issueDate: string;
   notes: string | null;
-  teams: { teamId: string; lines: { colour?: string; sizeLabel: string; quantity: number }[] }[];
+  /** Each part goes to a Jogadi team (teamId) or one karigar (karigarId). */
+  teams: {
+    teamId?: string;
+    karigarId?: string;
+    lines: { colour?: string; sizeLabel: string; quantity: number }[];
+  }[];
+}
+
+/** A rate set (oldRate null: pay released) or changed after work was paid (difference posted). */
+export interface RateChange {
+  id: string;
+  oldRate: string | null;
+  newRate: string;
+  pieces: number;
+  amount: string;
+  reason: string | null;
+  by: string;
+  at: string;
 }
 
 export interface ReceiptInput {

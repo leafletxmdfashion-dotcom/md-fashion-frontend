@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { DateField } from "@/components/ui/date-field";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -80,7 +81,7 @@ export function FilterEditor<T>({
   }
 
   const [lowKey, highKey] = keys as [string, string];
-  const type = filter.type === "date" ? "date" : "number";
+  const isDate = filter.type === "date";
   const unit = filter.type === "number" ? filter.unit : undefined;
   return (
     <div className="grid grid-cols-2 gap-2">
@@ -91,16 +92,27 @@ export function FilterEditor<T>({
         <label key={key} className="grid gap-1 text-xs text-muted-foreground">
           {label}
           {unit ? ` (${unit})` : ""}
-          <Input
-            autoFocus={index === 0}
-            type={type}
-            inputMode={type === "number" ? "decimal" : undefined}
-            step="any"
-            value={draft[key!] ?? ""}
-            onChange={(event) => setDraft({ ...draft, [key!]: event.target.value })}
-            onKeyDown={onEnter}
-            className="h-8 text-[13px] text-foreground"
-          />
+          {isDate ? (
+            // Typed and shown in the user's calendar; the filter keeps the AD date.
+            <DateField
+              autoFocus={index === 0}
+              value={draft[key!] ?? ""}
+              onChange={(value) => setDraft({ ...draft, [key!]: value })}
+              onKeyDown={onEnter}
+              className="text-[13px] text-foreground"
+            />
+          ) : (
+            <Input
+              autoFocus={index === 0}
+              type="number"
+              inputMode="decimal"
+              step="any"
+              value={draft[key!] ?? ""}
+              onChange={(event) => setDraft({ ...draft, [key!]: event.target.value })}
+              onKeyDown={onEnter}
+              className="h-8 text-[13px] text-foreground"
+            />
+          )}
         </label>
       ))}
     </div>

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { Field } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
+import { DateField } from "@/components/ui/date-field";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Button } from "@/components/ui/button";
 import {
@@ -147,14 +148,17 @@ export function ReceiveDialog({ issue, onOpenChange }: { issue: IssueDetail; onO
                 : null,
           };
         }),
-        split: {
-          method,
-          members: issue.members.map((member) => ({
-            karigarId: member.karigarId,
-            percent: method === "PERCENT" ? Number(shares[member.karigarId] || 0) : null,
-            amount: method === "AMOUNT" ? Number(amounts[member.karigarId] || 0) : null,
-          })),
-        },
+        // Rate pending: pay is split the issue's way when the rate is set (the API refuses a split now).
+        split: issue.ratePending
+          ? undefined
+          : {
+              method,
+              members: issue.members.map((member) => ({
+                karigarId: member.karigarId,
+                percent: method === "PERCENT" ? Number(shares[member.karigarId] || 0) : null,
+                amount: method === "AMOUNT" ? Number(amounts[member.karigarId] || 0) : null,
+              })),
+            },
       });
 
       const receipt = updated.receipts.at(-1);
@@ -189,12 +193,11 @@ export function ReceiveDialog({ issue, onOpenChange }: { issue: IssueDetail; onO
 
           <div className="flex flex-wrap items-end justify-between gap-3">
             <Field id="receive-date" label="Date">
-              <Input
+              <DateField
                 id="receive-date"
-                type="date"
                 max={todayISO()}
                 value={date}
-                onChange={(event) => setDate(event.target.value)}
+                onChange={(value) => setDate(value)}
                 className="w-44"
               />
             </Field>
@@ -311,87 +314,93 @@ export function ReceiveDialog({ issue, onOpenChange }: { issue: IssueDetail; onO
           </div>
           {errors.lines ? <p className="text-xs text-destructive">{errors.lines}</p> : null}
 
-          <fieldset className="grid gap-3 rounded-lg border p-3">
-            <legend className="px-1 text-[13px] font-medium">Pay for {pieces(good)} Good</legend>
-            {/* Splitting by amount shows money, so it needs costing.view (the API re-checks). */}
-            <SegmentedControl
-              aria-label="Split the pay"
-              value={method}
-              options={canSeeMoney ? METHODS : METHODS.slice(0, 2)}
-              onValueChange={(next) => {
-                setMethod(next);
+          {issue.ratePending ? (
+            <p className="rounded-lg border border-dashed px-3 py-2 text-[13px] text-muted-foreground">
+              The rate is still to be set: these pieces are paid when it is, split the issue&apos;s way.
+            </p>
+          ) : (
+            <fieldset className="grid gap-3 rounded-lg border p-3">
+              <legend className="px-1 text-[13px] font-medium">Pay for {pieces(good)} Good</legend>
+              {/* Splitting by amount shows money, so it needs costing.view (the API re-checks). */}
+              <SegmentedControl
+                aria-label="Split the pay"
+                value={method}
+                options={canSeeMoney ? METHODS : METHODS.slice(0, 2)}
+                onValueChange={(next) => {
+                  setMethod(next);
 
-                if (next === "AMOUNT" && preview) {
-                  setAmounts(
-                    Object.fromEntries(
-                      issue.members.map((member, index) => [
-                        member.karigarId,
-                        ((preview[index] ?? 0) / 100).toFixed(2),
-                      ]),
-                    ),
-                  );
-                }
-              }}
-            />
-            <ul className="divide-y text-[13px]">
-              {issue.members.map((member, index) => (
-                <li key={member.karigarId} className="flex items-center justify-between gap-3 py-1.5">
-                  <span>{member.name}</span>
-                  <span className="flex items-center gap-3">
-                    {method === "PERCENT" ? (
-                      <InputGroup className="w-28">
-                        <InputGroupInput
-                          aria-label={`Share, ${member.name}`}
-                          inputMode="decimal"
-                          className="h-8 text-right tabular-nums"
-                          value={shares[member.karigarId] ?? ""}
-                          onChange={(event) =>
-                            setShares((current) => ({
-                              ...current,
-                              [member.karigarId]: event.target.value,
-                            }))
-                          }
-                        />
-                        <InputGroupAddon align="inline-end">
-                          <InputGroupText>%</InputGroupText>
-                        </InputGroupAddon>
-                      </InputGroup>
-                    ) : null}
-                    {method === "AMOUNT" ? (
-                      <InputGroup className="w-36">
-                        <InputGroupAddon>
-                          <InputGroupText>Rs</InputGroupText>
-                        </InputGroupAddon>
-                        <InputGroupInput
-                          aria-label={`Amount, ${member.name}`}
-                          inputMode="decimal"
-                          className="h-8 text-right tabular-nums"
-                          value={amounts[member.karigarId] ?? ""}
-                          onChange={(event) =>
-                            setAmounts((current) => ({
-                              ...current,
-                              [member.karigarId]: event.target.value,
-                            }))
-                          }
-                        />
-                      </InputGroup>
-                    ) : preview ? (
-                      <span className="w-24 text-right font-medium tabular-nums">
-                        {moneyText((preview[index] ?? 0) / 100)}
-                      </span>
-                    ) : null}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            {totalPaisa !== null ? (
-              <p className="text-right text-[13px]">
-                Team earns <strong className="tabular-nums">{moneyText(totalPaisa / 100)}</strong>
-                <span className="text-muted-foreground"> at {moneyText(issue.rate)} a piece</span>
-              </p>
-            ) : null}
-            {errors.split ? <p className="text-xs text-destructive">{errors.split}</p> : null}
-          </fieldset>
+                  if (next === "AMOUNT" && preview) {
+                    setAmounts(
+                      Object.fromEntries(
+                        issue.members.map((member, index) => [
+                          member.karigarId,
+                          ((preview[index] ?? 0) / 100).toFixed(2),
+                        ]),
+                      ),
+                    );
+                  }
+                }}
+              />
+              <ul className="divide-y text-[13px]">
+                {issue.members.map((member, index) => (
+                  <li key={member.karigarId} className="flex items-center justify-between gap-3 py-1.5">
+                    <span>{member.name}</span>
+                    <span className="flex items-center gap-3">
+                      {method === "PERCENT" ? (
+                        <InputGroup className="w-28">
+                          <InputGroupInput
+                            aria-label={`Share, ${member.name}`}
+                            inputMode="decimal"
+                            className="h-8 text-right tabular-nums"
+                            value={shares[member.karigarId] ?? ""}
+                            onChange={(event) =>
+                              setShares((current) => ({
+                                ...current,
+                                [member.karigarId]: event.target.value,
+                              }))
+                            }
+                          />
+                          <InputGroupAddon align="inline-end">
+                            <InputGroupText>%</InputGroupText>
+                          </InputGroupAddon>
+                        </InputGroup>
+                      ) : null}
+                      {method === "AMOUNT" ? (
+                        <InputGroup className="w-36">
+                          <InputGroupAddon>
+                            <InputGroupText>Rs</InputGroupText>
+                          </InputGroupAddon>
+                          <InputGroupInput
+                            aria-label={`Amount, ${member.name}`}
+                            inputMode="decimal"
+                            className="h-8 text-right tabular-nums"
+                            value={amounts[member.karigarId] ?? ""}
+                            onChange={(event) =>
+                              setAmounts((current) => ({
+                                ...current,
+                                [member.karigarId]: event.target.value,
+                              }))
+                            }
+                          />
+                        </InputGroup>
+                      ) : preview ? (
+                        <span className="w-24 text-right font-medium tabular-nums">
+                          {moneyText((preview[index] ?? 0) / 100)}
+                        </span>
+                      ) : null}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {totalPaisa !== null ? (
+                <p className="text-right text-[13px]">
+                  Team earns <strong className="tabular-nums">{moneyText(totalPaisa / 100)}</strong>
+                  <span className="text-muted-foreground"> at {moneyText(issue.rate)} a piece</span>
+                </p>
+              ) : null}
+              {errors.split ? <p className="text-xs text-destructive">{errors.split}</p> : null}
+            </fieldset>
+          )}
 
           <DialogFooter className="items-center sm:justify-between">
             <p className="text-[13px] text-muted-foreground" aria-live="polite">

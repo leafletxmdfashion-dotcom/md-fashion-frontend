@@ -15,6 +15,7 @@ import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
 import { ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { useSeason, useSeasonAsOf } from "@/features/seasons/season-context";
 
 import { useFabric, useFabricList, useFabricOptions, useMovements } from "../hooks/use-fabric";
 import {
@@ -71,6 +72,7 @@ const COLUMNS: DataColumn<Movement>[] = [
     className: "hidden sm:table-cell",
     sortable: true,
     filter: { type: "date" },
+    season: true,
     skeleton: { width: "w-20" },
     cell: (movement) => <span className="whitespace-nowrap text-muted-foreground">{formatDate(movement.date)}</span>,
   },
@@ -221,7 +223,7 @@ function LedgerStats({
   onEdit?: () => void;
 }) {
   const grid = cn("grid grid-cols-2 gap-3 transition-opacity lg:grid-cols-4", refreshing && "opacity-60");
-  const stock = useFabricList({ page: 1, pageSize: 1 }).data?.summary;
+  const stock = useFabricList({ page: 1, pageSize: 1, ...useSeasonAsOf() }).data?.summary;
   if (failed && !data) return null;
 
   if (fabricId) {
@@ -306,6 +308,62 @@ function LedgerStats({
   );
 }
 
+/**
+ * Fabric in store when the season started, brought forward from the season before: the ledger's
+ * opening, fabric by fabric. Each opens that fabric's ledger, where the Opening card carries it on.
+ */
+function BroughtForward({ start, onPick }: { start: string; onPick: (fabricId: string) => void }) {
+  const view = useSeason();
+  const dayBefore = new Date(Date.parse(`${start}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  const previous = view?.seasons
+    .filter((season) => season.status === "CLOSED" && season.number < (view.season?.number ?? 0))
+    .sort((a, b) => b.number - a.number)[0];
+  const list = useFabricList({
+    asOf: previous?.endDate ?? dayBefore,
+    ...(previous ? { seasonId: previous.id } : {}),
+    balanceMin: 0.001,
+    sort: "fabric",
+    dir: "asc",
+    page: 1,
+    pageSize: 100,
+  });
+  const fabrics = list.data?.fabrics ?? [];
+
+  if (fabrics.length === 0) return null;
+
+  return (
+    <section aria-labelledby="brought-forward" className="grid gap-3 rounded-lg border bg-card p-4 sm:p-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <h2 id="brought-forward" className="text-[15px] font-semibold">
+            Brought forward{previous ? ` from ${previous.name}` : ""}
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            Fabric in store at the start of this season. Pick one to see its ledger.
+          </p>
+        </div>
+        <StatusChip tone="info">
+          {fabrics.length} {fabrics.length === 1 ? "fabric" : "fabrics"}
+        </StatusChip>
+      </div>
+      <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        {fabrics.map((fabric) => (
+          <li key={fabric.id}>
+            <button
+              type="button"
+              onClick={() => onPick(fabric.id)}
+              className="flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left text-[13px] transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/40"
+            >
+              <span className="min-w-0 truncate font-medium">{fabric.name}</span>
+              <span className="shrink-0 font-semibold tabular-nums">{formatQty(fabric.balance, fabric.unit)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function StatsSkeleton({ label, heading = false }: { label: string; heading?: boolean }) {
   return (
     <div aria-label={label} aria-busy className="grid gap-3">
@@ -323,6 +381,7 @@ export function FabricLedger() {
   const { data: user } = useCurrentUser();
   const fabrics = useFabricOptions();
   const [editing, setEditing] = useState(0);
+  const seasonStart = useSeason()?.range?.from;
   // `fabric` (the picked fabric's id) is the page's own URL key; links point here with it.
   const table = useDataTableState(COLUMNS, ["fabric"]);
   const { fabric: fabricId, ...columnParams } = table.params;
@@ -371,6 +430,10 @@ export function FabricLedger() {
             failed={movements.isError}
             onEdit={hasPermission(user, "fabric.manage") ? () => setEditing(Date.now()) : undefined}
           />
+        )}
+
+        {notFound || fabricId || !seasonStart || table.filters.dateFrom ? null : (
+          <BroughtForward start={seasonStart} onPick={(next) => table.setFilters({ fabric: next })} />
         )}
 
         {notFound ? null : (

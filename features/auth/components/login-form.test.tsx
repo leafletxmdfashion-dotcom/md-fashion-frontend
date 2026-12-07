@@ -31,6 +31,7 @@ const user: CurrentUser = {
   phone: null,
   mustChangePassword: false,
   karigarId: null,
+  calendar: "AD",
   session: {
     expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
     idleTimeoutMinutes: 120,

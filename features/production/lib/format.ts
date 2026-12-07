@@ -94,11 +94,16 @@ export const BATCH_STATUS: Record<BatchStatus, { label: string; tone: StatusTone
   REVERSED: { label: "Reversed", tone: "danger" },
 };
 
+/** The system's job roles (see the Roles screen), named as there. */
 export const CATEGORY_LABEL: Record<KarigarCategory, string> = {
-  CUTTING_MASTER: "Cutting master",
-  TAILOR: "Tailor",
-  HELPER: "Helper",
-  PACKER: "Packer",
+  KARIGAR: "Karigar",
+  CUTTING_MASTER: "Cutting Master",
+  STITCHING_SUPERVISOR: "Stitching Supervisor",
+  PACKING_STAFF: "Packing Staff",
+  GODOWN_STAFF: "Godown Staff",
+  STORE_KEEPER: "Store Keeper",
+  MANAGER: "Production Manager",
+  ACCOUNTANT: "Accountant",
   STAFF: "Staff",
   OTHER: "Other",
 };
@@ -109,6 +114,7 @@ export const PAY_MODE_LABEL: Record<PayMode, string> = {
   PER_KG: "Per kg cut",
   FIXED_JOB: "Fixed per job",
   SALARY: "Daily / salary",
+  SEASONAL: "By the season",
 };
 
 /** Unit the pay rate is quoted in, e.g. "Rs 2.50 / piece". */
@@ -118,6 +124,7 @@ export const PAY_UNIT: Record<PayMode, string | null> = {
   PER_KG: "kg",
   FIXED_JOB: "job",
   SALARY: null,
+  SEASONAL: null,
 };
 
 export const STATE_LABEL: Record<CuttingState, string> = {
@@ -138,4 +145,9 @@ export const COST_KIND_LABEL: Record<LotCostEntry["kind"], string> = {
   FABRIC_CONSUMED: "Fabric consumed",
   FABRIC_WASTAGE: "Fabric wastage",
   CUTTING_LABOUR: "Cutting labour",
+  STITCHING_LABOUR: "Stitching labour",
+  PACKING_LABOUR: "Packing labour",
+  ACCESSORIES: "Accessories",
+  PROCESSING: "Printing / washing",
+  OTHER_DIRECT: "Other direct cost",
 };

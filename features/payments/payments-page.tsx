@@ -1,6 +1,18 @@
 "use client";
 
-import { ArrowLeft, HandCoins, Loader2, Plus, Scale, TrendingDown, TrendingUp, Users, Wallet } from "lucide-react";
+import {
+  ArrowLeft,
+  HandCoins,
+  History,
+  Layers,
+  Loader2,
+  Plus,
+  Scale,
+  TrendingDown,
+  TrendingUp,
+  Users,
+  Wallet,
+} from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -11,6 +23,7 @@ import { FormAlert } from "@/components/form/form-alert";
 import { SuggestInput } from "@/components/form/suggest-input";
 import { Page } from "@/components/page-header";
 import { StatCard, StatCardSkeleton } from "@/components/stat-card";
+import { DateField } from "@/components/ui/date-field";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -32,16 +45,19 @@ import { hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate, todayISO } from "@/features/fabric/lib/format";
 import { useKarigarOptions } from "@/features/production/hooks/use-production";
 import { CATEGORY_LABEL, karigarCode, moneyText } from "@/features/production/lib/format";
+import { useSeason, useSeasonAsOf } from "@/features/seasons/season-context";
 import type { KarigarCategory } from "@/features/production/types/production.types";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 
+import { KindPicker, kindSpec, type KindChoice } from "./kind-picker";
 import { AccountCards, BalanceText, balanceWord, LedgerTable } from "./ledger";
 import {
   ENTRY_TYPES,
   METHOD_LABEL,
   useLedger,
+  useMoneyKinds,
   usePeople,
   usePersonAccount,
   useRecordEntry,
@@ -67,7 +83,9 @@ function RecordDialog({
   const people = useKarigarOptions();
   const record = useRecordEntry();
   const [karigarId, setKarigarId] = useState(personId);
-  const [type, setType] = useState<ManualType>(initialType);
+  const { data: user } = useCurrentUser();
+  const kinds = useMoneyKinds();
+  const [choice, setChoice] = useState<KindChoice>(initialType);
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(todayISO());
   const [method, setMethod] = useState<"CASH" | "BANK" | "WALLET">("CASH");
@@ -77,8 +95,9 @@ function RecordDialog({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const account = usePersonAccount(karigarId || undefined);
-  const spec = ENTRY_TYPES[type];
-  const movesMoney = type === "PAYMENT" || type === "ADVANCE" || type === "RECOVERY";
+  // A just-added kind is put into the cached list before it is chosen, so this only falls back while loading.
+  const spec = kindSpec(choice, kinds.data ?? []) ?? { ...ENTRY_TYPES.PAYMENT, movesMoney: true };
+  const movesMoney = spec.movesMoney;
   const current = Number(account.data?.summary?.balance ?? 0);
   const typed = MONEY.test(amount.trim()) ? Number(amount) : null;
   const after = typed === null ? null : Math.round((current + spec.sign * typed) * 100) / 100;
@@ -115,7 +134,7 @@ function RecordDialog({
     try {
       await record.mutateAsync({
         karigarId,
-        type,
+        ...(choice.startsWith("kind:") ? { kindId: choice.slice("kind:".length) } : { type: choice as ManualType }),
         amount: typed,
         entryDate: date,
         method: movesMoney ? method : null,
@@ -181,38 +200,16 @@ function RecordDialog({
             ) : null}
           </Field>
 
-          <Field id="entry-type" label="What is it?" description={spec.hint}>
-            <Select
-              items={(Object.keys(ENTRY_TYPES) as ManualType[]).map((key) => ({
-                value: key,
-                label: ENTRY_TYPES[key].label,
-              }))}
-              value={type}
-              onValueChange={(value) => {
-                if (!value) return;
-                setType(value as ManualType);
+          <Field id="entry-type" label="What is it?" description={spec.hint} error={errors.type}>
+            <KindPicker
+              id="entry-type"
+              value={choice}
+              canAdd={hasPermission(user, "payments.manage")}
+              onChange={(next) => {
+                setChoice(next);
                 setCategory("");
               }}
-            >
-              <SelectTrigger id="entry-type" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {(Object.keys(ENTRY_TYPES) as ManualType[]).map((key) => (
-                  <SelectItem
-                    key={key}
-                    value={key}
-                    description={
-                      <span className={ENTRY_TYPES[key].sign > 0 ? "text-success" : "text-destructive"}>
-                        {ENTRY_TYPES[key].sign > 0 ? "+ adds to balance" : "− takes from balance"}
-                      </span>
-                    }
-                  >
-                    {ENTRY_TYPES[key].label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            />
           </Field>
 
           <div className="grid gap-4 sm:grid-cols-3">
@@ -232,12 +229,11 @@ function RecordDialog({
               </InputGroup>
             </Field>
             <Field id="entry-date" label="Date" error={errors.entryDate}>
-              <Input
+              <DateField
                 id="entry-date"
-                type="date"
                 max={todayISO()}
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
+                onChange={(value) => setDate(value)}
               />
             </Field>
             {movesMoney ? (
@@ -271,7 +267,7 @@ function RecordDialog({
                 suggestions={spec.categories}
                 value={category}
                 onChange={setCategory}
-                placeholder={`e.g. ${spec.categories[0]}`}
+                placeholder={spec.categories[0] ? `e.g. ${spec.categories[0]}` : undefined}
                 maxLength={40}
               />
             </Field>
@@ -305,7 +301,7 @@ function RecordDialog({
             </Button>
             <Button type="submit" disabled={record.isPending}>
               {record.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-              Record {spec.label.toLowerCase()}
+              Record {choice.startsWith("kind:") ? spec.label : spec.label.toLowerCase()}
             </Button>
           </DialogFooter>
         </form>
@@ -329,6 +325,7 @@ function ReverseDialog({ entry, onOpenChange }: { entry: LedgerEntry; onOpenChan
       toast.success(`${entry.label} of ${moneyText(Math.abs(Number(entry.amount)))} reversed.`);
       onOpenChange(false);
     } catch (caught) {
+
       setError(caught instanceof ApiError ? caught.message : "Could not reverse.");
     }
   };
@@ -477,8 +474,10 @@ function PeopleTable({
   onRecord: (id: string, type: ManualType) => void;
 }) {
   const table = useDataTableState(PEOPLE_COLUMNS, ["balance"]);
+  const asOf = useSeasonAsOf();
   const people = usePeople({
     ...table.params,
+    ...asOf,
     page: table.page,
     pageSize: table.pageSize,
   });
@@ -570,8 +569,13 @@ function PersonView({
   onRecord: (type: ManualType) => void;
   onReverse: (entry: LedgerEntry) => void;
 }) {
-  const account = usePersonAccount(id);
+  const view = useSeason();
+  // A season shown (not "All seasons"): that season's figures, and the balance it opened with.
+  const range = view?.season && !view.all && view.range ? { ...view.range, seasonId: view.season.id } : null;
+  const account = usePersonAccount(id, range);
   const person = account.data?.person;
+  const period = range ? account.data?.period : null;
+  const opening = Number(period?.opening ?? 0);
 
   return (
     <div className="grid gap-5">
@@ -613,7 +617,28 @@ function PersonView({
           </div>
         ) : null}
       </div>
-      <AccountCards totals={account.data?.summary} />
+      <AccountCards totals={range ? period : account.data?.summary} scope={range ? view?.season?.name : undefined} />
+      {period && opening !== 0 ? (
+        <div
+          role="note"
+          className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-info/25 bg-info-soft/60 px-4 py-3 text-[13px]"
+        >
+          <History className="size-4 shrink-0 text-info" aria-hidden />
+          <p className="min-w-0 flex-1">
+            <span className="font-semibold">
+              Brought forward: {moneyText(Math.abs(opening))} {opening > 0 ? "to pay" : "to receive"}
+            </span>{" "}
+            <span className="text-muted-foreground">
+              from before {view?.season?.name} ({formatDate(period.from)}). It is in the balance above; its entries are in
+              earlier seasons, so the list below shows only {view?.season?.name}.
+            </span>
+          </p>
+          <Button size="sm" variant="outline" onClick={() => view?.choose("all")}>
+            <Layers aria-hidden />
+            Show all seasons
+          </Button>
+        </div>
+      ) : null}
       <LedgerTable
         id="payments-person-ledger"
         useEntries={useLedger}
@@ -630,7 +655,7 @@ export function PaymentsPage() {
   const { data: user } = useCurrentUser();
   const { filters, resetTo: setFilters } = useUrlFilters(["tab", "person", "balance"]);
   const canManage = hasPermission(user, "payments.manage");
-  const summary = usePeople({ page: 1, pageSize: 1 }).data?.summary;
+  const summary = usePeople({ page: 1, pageSize: 1, ...useSeasonAsOf() }).data?.summary;
   const [record, setRecord] = useState<{
     personId: string;
     type: ManualType;

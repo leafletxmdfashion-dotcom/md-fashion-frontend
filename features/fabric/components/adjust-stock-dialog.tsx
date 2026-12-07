@@ -81,6 +81,7 @@ export function AdjustStockDialog({
       );
       onOpenChange(false);
     } catch (error) {
+
       applyServerError(error, form);
     }
   });

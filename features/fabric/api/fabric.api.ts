@@ -1,6 +1,7 @@
 import { api, unwrap, type ApiSuccess } from "@/lib/api-client";
 
 import type {
+  BillInput,
   AdjustmentInput,
   Fabric,
   FabricFilters,
@@ -64,6 +65,12 @@ export const fabricApi = {
 
   async createInward(input: InwardInput): Promise<Inward> {
     return (await unwrap(api.post<ApiSuccess<{ inward: Inward }>>("/fabrics/inwards", input))).inward;
+  },
+
+  async addBill({ id, ...input }: BillInput & { id: string }): Promise<{ inward: Inward; recostedBatches: number }> {
+    return unwrap(
+      api.post<ApiSuccess<{ inward: Inward; recostedBatches: number }>>(`/fabrics/inwards/${id}/bill`, input),
+    );
   },
 
   async reverseInward({ id, reason }: { id: string; reason: string }): Promise<Inward> {

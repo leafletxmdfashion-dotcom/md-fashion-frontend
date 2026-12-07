@@ -19,7 +19,7 @@ test("an admin adds a karigar with a phone login; they change the password and s
   const dialog = page.getByRole("dialog", { name: "New staff or karigar" });
   await dialog.getByLabel("Name").fill("Mina Phone");
   await dialog.getByLabel("Category").click();
-  await page.getByRole("option", { name: "Tailor" }).click();
+  await page.getByRole("option", { name: "Karigar", exact: true }).click();
 
   await dialog.getByRole("radio", { name: "Create login" }).click();
   await dialog.getByRole("textbox", { name: "Phone" }).last().fill("98111 22333");
@@ -35,6 +35,8 @@ test("an admin adds a karigar with a phone login; they change the password and s
   await expect(details).toContainText("98111 22333");
   await expect(details).toContainText("handover phrase 2026");
   await done.getByRole("button", { name: "Done" }).click();
+  // The list is paged; other specs add many people, so find her by name.
+  await page.getByRole("searchbox", { name: "Search staff and karigars" }).fill("Mina");
   await expect(page.getByRole("row", { name: /Mina Phone/ })).toContainText("login 9811122333");
 
   const context = await browser.newContext();

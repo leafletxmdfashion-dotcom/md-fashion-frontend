@@ -1,13 +1,18 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { Controller, type UseFormReturn } from "react-hook-form";
 
 import { Field, fieldProps } from "@/components/form/field";
 import { SuggestInput } from "@/components/form/suggest-input";
+import { DateField } from "@/components/ui/date-field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Button } from "@/components/ui/button";
 import { FabricCombobox } from "@/features/fabric/components/fabric-combobox";
+import { InwardFormDialog } from "@/features/fabric/components/inward-form-dialog";
+import { useNextLotNumber } from "@/features/settings/settings.api";
 import { todayISO } from "@/features/fabric/lib/format";
 import type { FabricOption } from "@/features/fabric/types/fabric.types";
 
@@ -108,7 +113,11 @@ export function StepDetails({
 }) {
   const { data: user } = useCurrentUser();
   const canManageItems = hasPermission(user, "production.manage");
+  const canReceiveFabric = hasPermission(user, "fabric.inward");
+  const [receiving, setReceiving] = useState<{ name: string; key: number } | null>(null);
   const lotNumber = form.watch("lotNumber");
+  // The next number from the Settings pattern, offered while the field is empty.
+  const suggestedLot = useNextLotNumber(undefined, !locked);
   const articleName = form.watch("articleName");
   const fixed = locked || matchedLot !== undefined;
 
@@ -133,7 +142,26 @@ export function StepDetails({
   return (
     <div className="rounded-lg border bg-card p-4 sm:p-5">
       <div className="grid gap-4 md:grid-cols-3">
-        <Field id="lot-number" label="Lot number" error={errorAt("lotNumber")} description={lotHint}>
+        <Field
+          id="lot-number"
+          label="Lot number"
+          error={errorAt("lotNumber")}
+          description={lotHint}
+          action={
+            !locked && !lotNumber.trim() && suggestedLot.data ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={() =>
+                  form.setValue("lotNumber", suggestedLot.data!, { shouldDirty: true, shouldValidate: true })
+                }
+              >
+                Use {suggestedLot.data}
+              </Button>
+            ) : null
+          }
+        >
           <Controller
             control={form.control}
             name="lotNumber"
@@ -145,7 +173,7 @@ export function StepDetails({
                 onChange={field.onChange}
                 onBlur={field.onBlur}
                 name={field.name}
-                placeholder="e.g. LOT-45"
+                placeholder={suggestedLot.data ? `e.g. ${suggestedLot.data}` : "e.g. LOT-45"}
                 readOnly={locked}
                 className={locked ? "bg-muted" : undefined}
                 autoFocus={!locked}
@@ -201,6 +229,8 @@ export function StepDetails({
                   fabrics={fabrics}
                   value={field.value}
                   onChange={field.onChange}
+                  // Fabric not bought before (e.g. arrived before its bill): receive it right here.
+                  onCreate={canReceiveFabric ? (name) => setReceiving({ name, key: Date.now() }) : undefined}
                   invalid={Boolean(errorAt("fabricId"))}
                   placeholder="Search fabric"
                 />
@@ -210,11 +240,20 @@ export function StepDetails({
         </Field>
 
         <Field id="cutting-date" label="Cutting date" error={errorAt("cuttingDate")}>
-          <Input
-            {...fieldProps("cutting-date", errorAt("cuttingDate"))}
-            type="date"
-            max={todayISO()}
-            {...form.register("cuttingDate")}
+          <Controller
+            control={form.control}
+            name="cuttingDate"
+            render={({ field }) => (
+              <DateField
+                {...fieldProps("cutting-date", errorAt("cuttingDate"))}
+                max={todayISO()}
+                name={field.name}
+                ref={field.ref}
+                value={field.value ?? ""}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+              />
+            )}
           />
         </Field>
         <Field
@@ -244,6 +283,16 @@ export function StepDetails({
           />
         </Field>
       </div>
+      {receiving ? (
+        <InwardFormDialog
+          key={receiving.key}
+          open
+          onOpenChange={(open) => (open ? undefined : setReceiving(null))}
+          defaultFabricName={receiving.name}
+          defaultBillPending
+          onSaved={(inward) => form.setValue("fabricId", inward.fabric.id, { shouldDirty: true, shouldValidate: true })}
+        />
+      ) : null}
     </div>
   );
 }

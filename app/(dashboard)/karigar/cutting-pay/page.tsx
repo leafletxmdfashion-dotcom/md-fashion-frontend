@@ -1,18 +1,18 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
-import { FinishedGoodsPage } from "@/features/godown/finished-goods-page";
+import { CuttingPayPage } from "@/features/seasons/cutting-pay-page";
 
 // Rendered only after AuthGuard confirms the session; see app/(dashboard)/users/page.tsx.
 export const instant = false;
 
-export const metadata: Metadata = { title: "Finished Goods" };
+export const metadata: Metadata = { title: "Cutting pay" };
 
-// The view reads its tab and filters from the query string, hence the Suspense boundary.
+// Client view (reads the signed-in user and the season), like the other dashboard pages.
 export default function Page() {
   return (
     <Suspense>
-      <FinishedGoodsPage />
+      <CuttingPayPage />
     </Suspense>
   );
 }

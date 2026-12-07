@@ -32,7 +32,7 @@ export const authApi = {
     await api.post("/auth/logout-all");
   },
 
-  async updateProfile(input: { name: string }): Promise<CurrentUser> {
+  async updateProfile(input: { name?: string; calendar?: CurrentUser["calendar"] }): Promise<CurrentUser> {
     return (await unwrap(api.patch<{ success: true; data: { user: CurrentUser } }>("/auth/me", input))).user;
   },
 

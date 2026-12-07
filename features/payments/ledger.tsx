@@ -42,7 +42,16 @@ export const balanceWord = (value: string | number) =>
   Number(value) > 0 ? "To pay" : Number(value) < 0 ? "To receive" : "Settled";
 
 /** One person's account: balance first, then what it is made of. */
-export function AccountCards({ totals, self = false }: { totals: Totals | null | undefined; self?: boolean }) {
+export function AccountCards({
+  totals,
+  self = false,
+  scope,
+}: {
+  totals: Totals | null | undefined;
+  self?: boolean;
+  /** The period earned/paid/advances cover (a season's name); the balance is at its end. */
+  scope?: string;
+}) {
   if (!totals) {
     return (
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -75,19 +84,19 @@ export function AccountCards({ totals, self = false }: { totals: Totals | null |
         tone={balance > 0 ? "success" : balance < 0 ? "danger" : "default"}
       />
       <StatCard
-        label="Earned"
+        label={scope ? `Earned · ${scope}` : "Earned"}
         icon={ArrowDownLeft}
         value={moneyText(totals.earned)}
         context={Number(totals.credits) ? `+ ${moneyText(totals.credits)} credits` : "From work done"}
       />
       <StatCard
-        label="Paid"
+        label={scope ? `Paid · ${scope}` : "Paid"}
         icon={ArrowUpRight}
         value={moneyText(totals.paid)}
         context={totals.lastDate ? `Last entry ${formatDate(totals.lastDate)}` : undefined}
       />
       <StatCard
-        label="Advances & expenses"
+        label={scope ? `Advances & expenses · ${scope}` : "Advances & expenses"}
         icon={HandCoins}
         value={moneyText(Number(totals.advances) + Number(totals.expenses))}
         context={`${moneyText(totals.advances)} lent · ${moneyText(totals.expenses)} spent${Number(totals.recovered) ? ` · ${moneyText(totals.recovered)} back` : ""}`}
@@ -121,6 +130,7 @@ export function ledgerColumns(showPerson: boolean): DataColumn<LedgerEntry>[] {
       header: "Date",
       sortable: true,
       filter: { type: "date" },
+      season: true,
       skeleton: { width: "w-20" },
       cell: (row) => <span className="whitespace-nowrap">{formatDate(row.date)}</span>,
     },

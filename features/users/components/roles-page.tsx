@@ -1,6 +1,6 @@
 "use client";
 
-import { Copy, Loader2, Lock, Plus, Shield, Trash2, Users } from "lucide-react";
+import { Copy, KeyRound, Loader2, Lock, Plus, Shield, ShieldCheck, Trash2, Users } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
 import { Page } from "@/components/page-header";
+import { SearchInput } from "@/components/search-input";
 import { EmptyState, ErrorState } from "@/components/states";
 import { StatusChip } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RequirePermission } from "@/features/auth/components/require-permission";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
@@ -33,6 +36,7 @@ import { cn } from "@/lib/utils";
 
 import { useCreateRole, useDeleteRole, useRoleCatalog, useUpdateRole } from "../hooks/use-users";
 import type { PermissionGroup, Role } from "../types/user.types";
+import { PeopleAccess, SENSITIVE } from "./people-access";
 
 const SYSTEM_ROLES = ["OWNER", "ADMIN"];
 
@@ -183,6 +187,8 @@ function RoleEditor({
   const [granted, setGranted] = useState<Permission[]>(role.permissions);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [search, setSearch] = useState("");
+  const needle = search.trim().toLowerCase();
 
   const locked = lockReason(role, canManage);
   const renamable = !role.builtIn && locked === null;
@@ -287,8 +293,28 @@ function RoleEditor({
       ) : null}
       {error ? <FormAlert>{error}</FormAlert> : null}
 
-      <div className="grid items-start gap-3 xl:grid-cols-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <SearchInput
+          label="Search permissions"
+          placeholder="Search permissions…"
+          value={search}
+          onChange={setSearch}
+          className="w-full bg-card sm:w-72"
+        />
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <StatusChip tone="warning">Sensitive</StatusChip> moves money or changes who may do what
+        </p>
+      </div>
+
+      <div className="columns-1 gap-3 xl:columns-2 [&>*]:mb-3 [&>*]:break-inside-avoid">
         {catalog.map((group) => {
+          const shown = group.permissions.filter(
+            (permission) =>
+              !needle || `${group.module} ${permission.label} ${permission.description}`.toLowerCase().includes(needle),
+          );
+
+          if (shown.length === 0) return null;
+
           const keys = group.permissions.map((permission) => permission.key);
           const on = keys.filter((key) => granted.includes(key)).length;
           const changeable = keys.filter(ownable);
@@ -307,6 +333,12 @@ function RoleEditor({
                   }}
                 />
                 <span className="text-[13px] font-semibold">{group.module}</span>
+                {/* Prices and costs: given to Owner and Admin by default, to others only on purpose. */}
+                {group.module === "Prices & money" ? (
+                  <span className="rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning">
+                    Sensitive
+                  </span>
+                ) : null}
                 <span
                   className={cn(
                     "ml-auto rounded-full px-2 py-0.5 text-xs tabular-nums",
@@ -317,26 +349,29 @@ function RoleEditor({
                 </span>
               </div>
               <ul className="divide-y">
-                {group.permissions.map((permission) => {
+                {shown.map((permission) => {
                   const id = `perm-${role.key}-${permission.key}`;
                   const disabled = locked !== null || !ownable(permission.key);
 
                   return (
-                    <li key={permission.key} className="flex items-start gap-3 px-4 py-2.5">
-                      <Checkbox
+                    <li key={permission.key} className="flex items-start justify-between gap-4 px-4 py-2.5">
+                      <label htmlFor={id} className={cn("grid min-w-0 gap-0.5", !disabled && "cursor-pointer")}>
+                        <span className="flex flex-wrap items-center gap-1.5 text-[13px] font-medium">
+                          {permission.label}
+                          {SENSITIVE.has(permission.key) ? <StatusChip tone="warning">Sensitive</StatusChip> : null}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {permission.description}
+                          {locked === null && !ownable(permission.key) ? " You don't have this one yourself." : ""}
+                        </span>
+                      </label>
+                      <Switch
                         id={id}
                         className="mt-0.5"
                         checked={granted.includes(permission.key)}
                         disabled={disabled}
                         onCheckedChange={(checked) => toggle(permission.key, checked)}
                       />
-                      <label htmlFor={id} className={cn("grid gap-0.5", !disabled && "cursor-pointer")}>
-                        <span className="text-[13px] font-medium">{permission.label}</span>
-                        <span className="text-xs text-muted-foreground">
-                          {permission.description}
-                          {locked === null && !ownable(permission.key) ? " You don't have this one yourself." : ""}
-                        </span>
-                      </label>
                     </li>
                   );
                 })}
@@ -401,10 +436,12 @@ function RoleList({
   selected: string | undefined;
   onSelect: (key: string) => void;
 }) {
+  const [search, setSearch] = useState("");
+  const shown = roles.filter((role) => role.name.toLowerCase().includes(search.trim().toLowerCase()));
   const groups = [
-    { title: "System", roles: roles.filter((role) => SYSTEM_ROLES.includes(role.key)) },
-    { title: "Job roles", roles: roles.filter((role) => role.builtIn && !SYSTEM_ROLES.includes(role.key)) },
-    { title: "Custom", roles: roles.filter((role) => !role.builtIn) },
+    { title: "System", roles: shown.filter((role) => SYSTEM_ROLES.includes(role.key)) },
+    { title: "Job roles", roles: shown.filter((role) => role.builtIn && !SYSTEM_ROLES.includes(role.key)) },
+    { title: "Custom", roles: shown.filter((role) => !role.builtIn) },
   ].filter((group) => group.roles.length > 0);
 
   return (
@@ -428,6 +465,8 @@ function RoleList({
       </Select>
 
       <nav aria-label="Roles" className="hidden gap-4 rounded-lg border bg-card p-2 lg:grid">
+        <SearchInput label="Search roles" placeholder="Search roles…" value={search} onChange={setSearch} />
+        {groups.length === 0 ? <p className="px-3 text-xs text-muted-foreground">No role matches.</p> : null}
         {groups.map((group) => (
           <div key={group.title} className="grid gap-0.5">
             <p className="px-3 pt-1 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
@@ -478,20 +517,21 @@ function RoleList({
 export function RolesPage() {
   const { data: user } = useCurrentUser();
   const catalog = useRoleCatalog(hasPermission(user, "users.view"));
-  const { filters, setFilters } = useUrlFilters(["role"]);
+  const { filters, setFilters } = useUrlFilters(["role", "tab"]);
   const [creating, setCreating] = useState<{ key: number; copyFrom: string } | null>(null);
   const canManage = hasPermission(user, "roles.manage");
 
   const roles = catalog.data?.roles ?? [];
+  const tab = canManage && filters.tab === "people" ? "people" : "roles";
   const selected = roles.find((role) => role.key === filters.role) ?? roles.find((role) => role.editable) ?? roles[0];
 
   return (
     <RequirePermission permission="users.view" title="Roles & Permissions">
       <Page
         title="Roles & Permissions"
-        description="A role is a set of permissions for a job. Change a role here and everyone with it gets the change."
+        description="A role is a set of permissions for a job; everyone with it gets its changes. People access fine-tunes one person on top of their role."
         actions={
-          canManage ? (
+          canManage && tab === "roles" ? (
             <Button onClick={() => setCreating({ key: Date.now(), copyFrom: "" })}>
               <Plus aria-hidden />
               New role
@@ -509,24 +549,47 @@ export function RolesPage() {
         ) : roles.length === 0 ? (
           <EmptyState icon={Shield} title="No roles" />
         ) : (
-          <div className="grid items-start gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
-            <div className="lg:sticky lg:top-20">
-              <RoleList
-                roles={roles}
-                catalog={catalog.data.catalog}
-                selected={selected?.key}
-                onSelect={(key) => setFilters({ role: key })}
-              />
-            </div>
-            {selected ? (
-              <RoleEditor
-                key={`${selected.key}:${selected.name}:${selected.permissions.join(",")}`}
-                role={selected}
-                catalog={catalog.data.catalog}
-                canManage={canManage}
-                onDuplicate={() => setCreating({ key: Date.now(), copyFrom: selected.key })}
-              />
+          <div className="grid grid-cols-1 gap-5">
+            {canManage ? (
+              <Tabs
+                value={tab}
+                onValueChange={(value) => setFilters({ tab: value === "people" ? "people" : "", role: "" })}
+              >
+                <TabsList>
+                  <TabsTrigger value="roles">
+                    <ShieldCheck aria-hidden />
+                    Roles · {roles.length}
+                  </TabsTrigger>
+                  <TabsTrigger value="people">
+                    <KeyRound aria-hidden />
+                    People access
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
             ) : null}
+            {tab === "people" ? (
+              <PeopleAccess catalog={catalog.data.catalog} />
+            ) : (
+              <div className="grid items-start gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
+                <div className="lg:sticky lg:top-20">
+                  <RoleList
+                    roles={roles}
+                    catalog={catalog.data.catalog}
+                    selected={selected?.key}
+                    onSelect={(key) => setFilters({ role: key })}
+                  />
+                </div>
+                {selected ? (
+                  <RoleEditor
+                    key={`${selected.key}:${selected.name}:${selected.permissions.join(",")}`}
+                    role={selected}
+                    catalog={catalog.data.catalog}
+                    canManage={canManage}
+                    onDuplicate={() => setCreating({ key: Date.now(), copyFrom: selected.key })}
+                  />
+                ) : null}
+              </div>
+            )}
           </div>
         )}
 

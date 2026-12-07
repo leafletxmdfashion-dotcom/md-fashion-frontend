@@ -1,6 +1,6 @@
 "use client";
 
-import { Layers, PackagePlus, Plus, SlidersHorizontal, Wallet } from "lucide-react";
+import { Layers, PackagePlus, Plus, ReceiptText, SlidersHorizontal, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -12,10 +12,12 @@ import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
 import { cn } from "@/lib/utils";
+import { CarriedChip } from "@/features/seasons/carried-chip";
 
 import { useFabricOptions, useInwards } from "../hooks/use-fabric";
 import { formatDate, formatMoney, formatQty, inwardNumber, UNIT_LABEL } from "../lib/format";
 import type { FabricUnit, Inward } from "../types/fabric.types";
+import { AddBillDialog } from "./add-bill-dialog";
 import { AdjustStockDialog } from "./adjust-stock-dialog";
 import { EditFabricDialog } from "./edit-fabric-dialog";
 import { FabricCombobox } from "./fabric-combobox";
@@ -30,8 +32,15 @@ const COLUMNS: DataColumn<Inward>[] = [
     className: "hidden sm:table-cell",
     sortable: true,
     filter: { type: "date" },
+    season: true,
+    carried: true,
     skeleton: { width: "w-20" },
-    cell: (inward) => <span className="whitespace-nowrap text-muted-foreground">{formatDate(inward.inwardDate)}</span>,
+    cell: (inward) => (
+      <>
+        <span className="block whitespace-nowrap text-muted-foreground">{formatDate(inward.inwardDate)}</span>
+        <CarriedChip date={inward.inwardDate} />
+      </>
+    ),
   },
   {
     id: "number",
@@ -79,7 +88,13 @@ const COLUMNS: DataColumn<Inward>[] = [
     skeleton: { width: "w-14" },
     cell: (inward) => (
       <span className="whitespace-nowrap text-muted-foreground">
-        {inward.rate != null ? `${formatMoney(inward.rate)}/${UNIT_LABEL[inward.fabric.unit]}` : "—"}
+        {inward.rate != null ? (
+          `${formatMoney(inward.rate)}/${UNIT_LABEL[inward.fabric.unit]}`
+        ) : inward.billStatus === "PENDING" ? (
+          <span className="text-warning">Bill pending</span>
+        ) : (
+          "—"
+        )}
       </span>
     ),
   },
@@ -125,6 +140,8 @@ const COLUMNS: DataColumn<Inward>[] = [
     cell: (inward) =>
       inward.reversal ? (
         <StatusChip tone="danger">Reversed</StatusChip>
+      ) : inward.billStatus === "PENDING" ? (
+        <StatusChip tone="warning">Bill pending</StatusChip>
       ) : (
         <StatusChip tone="success">Posted</StatusChip>
       ),
@@ -137,13 +154,16 @@ const COLUMNS_WITHOUT_COST = COLUMNS.filter((column) => column.id !== "rate" && 
 
 export function InwardList() {
   const { data: user } = useCurrentUser();
-  const table = useDataTableState(COLUMNS, ["fabricId"]);
+  const table = useDataTableState(COLUMNS, ["fabricId", "billStatus"]);
   const inwards = useInwards({ ...table.params, page: table.page, pageSize: table.pageSize });
   const fabrics = useFabricOptions();
   // `key` remounts the dialog so each open starts fresh.
-  const [dialog, setDialog] = useState<{ kind: "purchase" | "adjust" | "edit"; fabricId?: string; key: number } | null>(
-    null,
-  );
+  const [dialog, setDialog] = useState<{
+    kind: "purchase" | "adjust" | "edit" | "bill";
+    fabricId?: string;
+    inward?: Inward;
+    key: number;
+  } | null>(null);
   const [selected, setSelected] = useState<Inward | null>(null);
   const close = (open: boolean) => {
     if (!open) setDialog(null);
@@ -153,6 +173,9 @@ export function InwardList() {
   const canAdjust = hasPermission(user, "fabric.adjust");
   const canManage = hasPermission(user, "fabric.manage");
   const canSeeCost = hasPermission(user, "costing.view");
+  // The bill is a price: adding it needs See prices & costs as well as Add purchases.
+  const canBill = canPost && canSeeCost;
+  const waitingOnly = table.filters.billStatus === "PENDING";
   const data = inwards.data;
   const quantities = Object.entries(data?.totalQuantity ?? {}) as [FabricUnit, number][];
   const pickedFabric = fabrics.data?.find((fabric) => fabric.id === table.filters.fabricId);
@@ -162,6 +185,25 @@ export function InwardList() {
     <FabricPage
       title="Purchase / Inward"
       description="Fabric received from suppliers. Adding a purchase creates the fabric if it is new and adds it to stock through the ledger."
+      actions={
+        <>
+        {canAdjust ? (
+          <Button
+            variant="outline"
+            onClick={() => setDialog({ kind: "adjust", fabricId: table.filters.fabricId, key: Date.now() })}
+          >
+            <SlidersHorizontal aria-hidden />
+            Adjust stock
+          </Button>
+        ) : null}
+        {canPost ? (
+          <Button onClick={() => setDialog({ kind: "purchase", key: Date.now() })}>
+            <Plus aria-hidden />
+            Add purchase
+          </Button>
+        ) : null}
+        </>
+      }
     >
       <div className="grid gap-4">
         {/* Totals follow the search and filters; reversed purchases do not count. */}
@@ -232,8 +274,8 @@ export function InwardList() {
               className="w-full sm:w-56"
             />
           }
-          extraFilters={
-            table.filters.fabricId
+          extraFilters={[
+            ...(table.filters.fabricId
               ? [
                   {
                     label: "Fabric",
@@ -241,24 +283,25 @@ export function InwardList() {
                     onClear: () => table.setFilters({ fabricId: "" }),
                   },
                 ]
-              : []
-          }
+              : []),
+            ...(waitingOnly
+              ? [{ label: "Bill", value: "Waiting for bill", onClear: () => table.setFilters({ billStatus: "" }) }]
+              : []),
+          ]}
           exportPath="/fabrics/inwards/export"
           toolbarEnd={
             <>
-              {canAdjust ? (
+              {data && (data.billsPending > 0 || waitingOnly) ? (
                 <Button
-                  variant="outline"
-                  onClick={() => setDialog({ kind: "adjust", fabricId: table.filters.fabricId, key: Date.now() })}
+                  variant={waitingOnly ? "secondary" : "outline"}
+                  aria-pressed={waitingOnly}
+                  onClick={() => table.setFilters({ billStatus: waitingOnly ? "" : "PENDING" })}
                 >
-                  <SlidersHorizontal aria-hidden />
-                  Adjust stock
-                </Button>
-              ) : null}
-              {canPost ? (
-                <Button onClick={() => setDialog({ kind: "purchase", key: Date.now() })}>
-                  <Plus aria-hidden />
-                  Add purchase
+                  <ReceiptText aria-hidden />
+                  Waiting for bill
+                  <span className="rounded-full bg-warning-soft px-1.5 text-xs text-warning tabular-nums">
+                    {data.billsPending}
+                  </span>
                 </Button>
               ) : null}
             </>
@@ -267,6 +310,11 @@ export function InwardList() {
           rowActions={(inward) => (
             <>
               <DropdownMenuItem onClick={() => setSelected(inward)}>View details</DropdownMenuItem>
+              {canBill && inward.billStatus === "PENDING" && !inward.reversal ? (
+                <DropdownMenuItem onClick={() => setDialog({ kind: "bill", inward, key: Date.now() })}>
+                  Add bill
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuItem render={<Link href={`/fabric/ledger?fabric=${inward.fabric.id}`} />}>
                 Open fabric ledger
               </DropdownMenuItem>
@@ -292,6 +340,9 @@ export function InwardList() {
       {dialog?.kind === "purchase" ? (
         <InwardFormDialog key={dialog.key} open onOpenChange={close} defaultFabricName={pickedFabric?.name} />
       ) : null}
+      {dialog?.kind === "bill" && dialog.inward ? (
+        <AddBillDialog key={dialog.key} inward={dialog.inward} onOpenChange={close} />
+      ) : null}
       {dialog?.kind === "edit" && dialog.fabricId ? (
         <EditFabricDialog key={dialog.key} open onOpenChange={close} fabricId={dialog.fabricId} />
       ) : null}
@@ -301,6 +352,14 @@ export function InwardList() {
       <InwardDetailSheet
         inward={selected}
         canReverse={hasPermission(user, "fabric.reverse")}
+        onAddBill={
+          canBill
+            ? (inward) => {
+                setSelected(null);
+                setDialog({ kind: "bill", inward, key: Date.now() });
+              }
+            : undefined
+        }
         onOpenChange={(open) => {
           if (!open) setSelected(null);
         }}

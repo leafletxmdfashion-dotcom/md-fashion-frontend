@@ -21,14 +21,23 @@ export type Permission =
   | "packing.manage"
   | "godown.view"
   | "godown.manage"
+  | "godown.import"
   | "karigar.view"
   | "karigar.manage"
   | "costing.view"
+  | "costing.manage"
+  | "seasons.view"
+  | "seasons.manage"
+  | "seasons.reopen"
+  | "rates.manage"
+  | "reports.view"
+  | "settings.manage"
   | "payments.view"
   | "payments.manage"
   | "users.view"
   | "users.manage"
-  | "roles.manage";
+  | "roles.manage"
+  | "audit.view";
 
 export type UserStatus = "ACTIVE" | "INVITED" | "DISABLED" | "LOCKED";
 
@@ -45,6 +54,8 @@ export interface CurrentUser {
   mustChangePassword: boolean;
   /** The staff / karigar record this login belongs to; only these logins have a "My ledger". */
   karigarId: string | null;
+  /** The calendar this user sees and enters dates in; the API always speaks AD. */
+  calendar: "AD" | "BS";
   /** When the server stops accepting this session: at `expiresAt`, or after this many idle minutes. */
   session: { expiresAt: string; idleTimeoutMinutes: number };
 }

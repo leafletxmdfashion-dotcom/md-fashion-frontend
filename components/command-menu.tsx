@@ -3,6 +3,7 @@
 import {
   ArrowDown,
   ArrowUp,
+  CalendarDays,
   CornerDownLeft,
   Layers,
   LogOut,
@@ -20,6 +21,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
+import { useChooseCalendar } from "@/features/auth/components/calendar-choice";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { useLogout } from "@/features/auth/hooks/use-logout";
 import { hasPermission } from "@/features/auth/lib/permissions";
@@ -68,6 +70,7 @@ export function CommandMenu({ groups }: { groups: NavGroup[] }) {
   const { data: user } = useCurrentUser();
   const { resolvedTheme, setTheme } = useTheme();
   const { mutate: logout } = useLogout();
+  const { calendar, choose: chooseCalendar } = useChooseCalendar();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -111,6 +114,15 @@ export function CommandMenu({ groups }: { groups: NavGroup[] }) {
       icon: dark ? Sun : Moon,
       keywords: "theme appearance mode",
       run: () => setTheme(dark ? "light" : "dark"),
+    });
+    const bs = calendar === "BS";
+    list.push({
+      id: "action:calendar",
+      group: "Actions",
+      label: bs ? "Show dates in English (AD)" : "Show dates in Nepali (BS)",
+      icon: CalendarDays,
+      keywords: "calendar date nepali bikram sambat bs ad english miti",
+      run: () => chooseCalendar(bs ? "AD" : "BS"),
     });
 
     for (const group of groups) {
@@ -159,7 +171,7 @@ export function CommandMenu({ groups }: { groups: NavGroup[] }) {
       { id: "logout", group: "Account", label: "Log out", icon: LogOut, keywords: "sign out", run: () => logout() },
     );
     return list;
-  }, [groups, fabrics.data, user, resolvedTheme, setTheme, router, setOpenMobile, logout]);
+  }, [groups, fabrics.data, user, resolvedTheme, setTheme, router, setOpenMobile, logout, calendar, chooseCalendar]);
 
   const q = query.trim().toLowerCase();
   const results = useMemo(() => {
@@ -186,7 +198,8 @@ export function CommandMenu({ groups }: { groups: NavGroup[] }) {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) {
+      // Autofill sends keydown events with no key.
+      if (event.key?.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
         setOpen((value) => !value);
       }

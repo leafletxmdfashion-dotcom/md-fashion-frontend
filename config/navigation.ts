@@ -2,11 +2,10 @@ import {
   BookUser,
   Calculator,
   ChartNoAxesCombined,
-  ClipboardCheck,
   FileClock,
+  FolderClock,
   LayoutDashboard,
   Package,
-  PackageCheck,
   PackagePlus,
   RotateCcw,
   Scissors,
@@ -22,8 +21,6 @@ import {
 
 import type { NavGroup } from "@/types/navigation";
 
-// ponytail: modules not built yet have no API permissions, so their placeholder items
-// are visible to every signed-in user. Add a `permission` once the catalog has one.
 export const navigation: NavGroup[] = [
   {
     title: "Overview",
@@ -87,12 +84,6 @@ export const navigation: NavGroup[] = [
         icon: Warehouse,
         permission: "godown.view",
       },
-      {
-        title: "Finished Goods",
-        href: "/finished-goods",
-        icon: PackageCheck,
-        permission: "godown.view",
-      },
     ],
   },
   {
@@ -106,8 +97,8 @@ export const navigation: NavGroup[] = [
         permission: "karigar.view",
       },
       {
-        title: "Jogadi Teams",
-        href: "/jogadi",
+        title: "Teams",
+        href: "/teams",
         icon: UsersRound,
         permission: "karigar.view",
       },
@@ -115,6 +106,12 @@ export const navigation: NavGroup[] = [
         title: "Payments",
         href: "/karigar/payments",
         icon: Wallet,
+        permission: "payments.view",
+      },
+      {
+        title: "Cutting pay",
+        href: "/karigar/cutting-pay",
+        icon: Scissors,
         permission: "payments.view",
       },
       {
@@ -132,19 +129,19 @@ export const navigation: NavGroup[] = [
         title: "Costing",
         href: "/costing",
         icon: Calculator,
-        description: "Source-driven Lot costs and cost per Good piece.",
+        permission: "costing.view",
+      },
+      {
+        title: "Seasons",
+        href: "/seasons",
+        icon: FolderClock,
+        permission: "seasons.view",
       },
       {
         title: "Reports",
         href: "/reports",
         icon: ChartNoAxesCombined,
-        description: "Filterable reports for every stage, with Excel, CSV and PDF export.",
-      },
-      {
-        title: "Approvals",
-        href: "/approvals",
-        icon: ClipboardCheck,
-        description: "Review requested corrections with old and proposed values.",
+        permission: "reports.view",
       },
       {
         title: "Roles & Permissions",
@@ -156,15 +153,13 @@ export const navigation: NavGroup[] = [
         title: "Audit Log",
         href: "/audit-log",
         icon: FileClock,
-        permission: "roles.manage",
-        description: "Who changed what, when, and why, with old and new values.",
+        permission: "audit.view",
       },
       {
         title: "Settings",
         href: "/settings",
         icon: Settings,
-        permission: "roles.manage",
-        description: "Numbering, thresholds and system defaults.",
+        permission: "settings.manage",
       },
     ],
   },

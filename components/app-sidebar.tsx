@@ -32,7 +32,6 @@ export function AppSidebar({ user }: { user: CurrentUser }) {
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader className="gap-0 p-0">
-        {/* Same height as the top bar so their bottom borders form one line. */}
         {/* Same height as the top bar so their bottom borders form one line. The lockup and the
             monogram cross-fade in place while the sidebar folds, instead of swapping. */}
         <div className="flex h-14 items-center overflow-hidden border-b border-sidebar-border px-3 md:h-16">
@@ -41,7 +40,7 @@ export function AppSidebar({ user }: { user: CurrentUser }) {
             aria-label="MD Fashion Center, go to dashboard"
             className="relative flex h-11 min-w-0 flex-1 items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
           >
-            <BrandLogo className="w-[235px] shrink-0 transition-opacity duration-200 group-data-[collapsible=icon]:opacity-0" />
+            <BrandLogo className="h-11 shrink-0 transition-opacity duration-200 group-data-[collapsible=icon]:opacity-0" />
             <BrandMonogram className="absolute -left-0.5 w-9 opacity-0 transition-opacity duration-200 group-data-[collapsible=icon]:opacity-100" />
           </Link>
         </div>

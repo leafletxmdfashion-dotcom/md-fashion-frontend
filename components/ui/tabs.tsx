@@ -11,7 +11,7 @@ function Tabs({ className, ...props }: TabsPrimitive.Root.Props) {
 
 /** Box of one tab label; shared by the real tabs and their copy inside the indicator so both line up. */
 const tabItemClassName =
-  "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg px-4 text-[13px] font-medium whitespace-nowrap pointer-coarse:h-10 [&_svg]:size-4 [&_svg]:shrink-0"
+  "inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap sm:h-8 sm:rounded-lg sm:px-4 sm:text-[13px] [&_svg]:size-3.5 [&_svg]:shrink-0 sm:[&_svg]:size-4"
 
 /** Same timing for the indicator and the labels inside it, so they move as one. */
 const slide = "duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
@@ -37,7 +37,7 @@ function TabsList({ className, children, ...props }: TabsPrimitive.List.Props) {
     <TabsPrimitive.List
       data-slot="tabs-list"
       className={cn(
-        "relative isolate flex w-fit max-w-full items-center gap-0.5 overflow-x-auto overflow-y-hidden rounded-xl border bg-muted p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+        "relative isolate flex w-fit max-w-full items-center gap-0.5 overflow-x-auto overflow-y-hidden rounded-lg border bg-muted p-0.5 [scrollbar-width:none] sm:rounded-xl sm:p-1 [&::-webkit-scrollbar]:hidden",
         className
       )}
       {...props}
@@ -47,13 +47,13 @@ function TabsList({ className, children, ...props }: TabsPrimitive.List.Props) {
         data-slot="tabs-indicator"
         aria-hidden
         className={cn(
-          "pointer-events-none absolute top-0 left-0 z-10 h-(--active-tab-height) w-(--active-tab-width) translate-x-(--active-tab-left) translate-y-(--active-tab-top) overflow-hidden rounded-lg bg-primary shadow-sm transition-[translate,width,height] dark:bg-foreground",
+          "pointer-events-none absolute top-0 left-0 z-10 h-(--active-tab-height) w-(--active-tab-width) translate-x-(--active-tab-left) translate-y-(--active-tab-top) overflow-hidden rounded-md bg-primary shadow-sm sm:rounded-lg transition-[translate,width,height] dark:bg-foreground",
           slide
         )}
       >
         <span
           className={cn(
-            "absolute top-0 left-0 flex w-max -translate-x-(--active-tab-left) -translate-y-(--active-tab-top) items-center gap-0.5 p-1 text-primary-foreground transition-[translate] dark:text-background",
+            "absolute top-0 left-0 flex w-max -translate-x-(--active-tab-left) -translate-y-(--active-tab-top) items-center gap-0.5 p-0.5 text-primary-foreground sm:p-1 transition-[translate] dark:text-background",
             slide
           )}
         >
@@ -82,4 +82,18 @@ function TabsContent({ className, ...props }: TabsPrimitive.Panel.Props) {
   return <TabsPrimitive.Panel data-slot="tabs-content" className={cn("min-w-0 outline-none", className)} {...props} />
 }
 
-export { Tabs, TabsList, TabsTrigger, TabsContent }
+/** Count chip inside a tab ("Rework 6"); hidden at zero. */
+function TabsCount({ value, label }: { value: number | undefined; label: string }) {
+  if (!value) return null
+
+  return (
+    <span
+      aria-label={`${value} ${label}`}
+      className="rounded-full bg-muted-foreground/10 px-1.5 text-xs font-medium text-muted-foreground tabular-nums in-data-active:bg-current/15 in-data-active:text-inherit"
+    >
+      {value.toLocaleString("en-IN")}
+    </span>
+  )
+}
+
+export { Tabs, TabsList, TabsTrigger, TabsContent, TabsCount }

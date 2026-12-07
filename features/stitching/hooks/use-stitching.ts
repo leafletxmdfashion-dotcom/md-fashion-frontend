@@ -5,12 +5,16 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { productionKeys } from "@/features/production/api/production.api";
 
 import { stitchingApi, stitchingKeys } from "../api/stitching.api";
-import type { ListFilters } from "../types/stitching.types";
+import type { ListFilters, TeamKind } from "../types/stitching.types";
 
-export function useTeams({ activeOnly = false, enabled = true }: { activeOnly?: boolean; enabled?: boolean } = {}) {
+export function useTeams({
+  activeOnly = false,
+  kind,
+  enabled = true,
+}: { activeOnly?: boolean; kind?: TeamKind; enabled?: boolean } = {}) {
   return useQuery({
-    queryKey: stitchingKeys.teams(activeOnly),
-    queryFn: ({ signal }) => stitchingApi.teams(activeOnly, signal),
+    queryKey: stitchingKeys.teams(activeOnly, kind),
+    queryFn: ({ signal }) => stitchingApi.teams(activeOnly, kind, signal),
     enabled,
   });
 }
@@ -41,10 +45,10 @@ export function useIssues(filters: ListFilters) {
   });
 }
 
-export function useIssue(id: string | undefined) {
+export function useIssue(id: string | undefined, seasonId?: string) {
   return useQuery({
-    queryKey: stitchingKeys.issue(id ?? ""),
-    queryFn: ({ signal }) => stitchingApi.issue(id!, signal),
+    queryKey: seasonId ? [...stitchingKeys.issue(id ?? ""), seasonId] : stitchingKeys.issue(id ?? ""),
+    queryFn: ({ signal }) => stitchingApi.issue(id!, signal, seasonId),
     enabled: Boolean(id),
   });
 }
@@ -101,6 +105,8 @@ export const useUpdateTeam = () => useStitchingMutation(stitchingApi.updateTeam)
 export const useCreateIssue = () => useStitchingMutation(stitchingApi.createIssue);
 
 export const useReverseIssue = () => useStitchingMutation(stitchingApi.reverseIssue);
+
+export const useSetIssueRate = () => useStitchingMutation(stitchingApi.setRate);
 
 export const useReceive = () => useStitchingMutation(stitchingApi.receive);
 

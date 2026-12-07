@@ -1,10 +1,10 @@
 "use client";
 
-import { format } from "date-fns";
 import { Loader2, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { formatDateTime } from "@/lib/dates";
 import { Field } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
 import { StatusChip } from "@/components/status-chip";
@@ -161,15 +161,17 @@ export function BatchView({ batch }: { batch: Batch }) {
                 label="Fabric cost"
                 value={moneyText(batch.costs.fabricCost)}
                 hint={
-                  batch.costs.earningAmount
-                    ? `Cutting labour ${moneyText(batch.costs.earningAmount)}`
-                    : "No per-job labour"
+                  batch.costs.provisional
+                    ? "Provisional: a fabric bill is pending; re-costed when it is added"
+                    : batch.costs.earningAmount
+                      ? `Cutting labour ${moneyText(batch.costs.earningAmount)}`
+                      : "No per-job labour"
                 }
               />
             ) : null}
           </dl>
           <p className="mt-4 text-xs text-muted-foreground">
-            Finalized {format(new Date(batch.posted.finalizedAt), "d MMM yyyy, h:mm a")}
+            Finalized {formatDateTime(batch.posted.finalizedAt)}
             {batch.posted.finalizedBy ? ` by ${batch.posted.finalizedBy}` : ""} · calculation v
             {batch.posted.calculationVersion}
           </p>
@@ -266,7 +268,7 @@ export function BatchView({ batch }: { batch: Batch }) {
         <Card title="Reversal">
           <p className="text-[13px]">{batch.reversal.reason}</p>
           <p className="mt-1 text-xs text-muted-foreground">
-            {batch.reversal.by ?? "—"} · {format(new Date(batch.reversal.at), "d MMM yyyy, h:mm a")}
+            {batch.reversal.by ?? "—"} · {formatDateTime(batch.reversal.at)}
           </p>
         </Card>
       ) : null}

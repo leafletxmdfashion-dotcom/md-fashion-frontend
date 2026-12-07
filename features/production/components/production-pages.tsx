@@ -21,18 +21,20 @@ export function ProductionPage({
   title,
   description,
   actions,
+  back,
   permission = "production.view",
   children,
 }: {
   title: string;
   description?: React.ReactNode;
   actions?: React.ReactNode;
+  back?: { href: string; label: string };
   permission?: Permission;
   children: React.ReactNode;
 }) {
   return (
     <RequirePermission permission={permission} title={title}>
-      <Page title={title} description={description} actions={actions}>
+      <Page title={title} description={description} actions={actions} back={back}>
         {children}
       </Page>
     </RequirePermission>
@@ -54,6 +56,7 @@ export function NewCutting() {
   return (
     <ProductionPage
       title="New cutting"
+      back={{ href: "/cutting", label: "Back to cutting" }}
       description="Fill in the sections from top to bottom. Save a draft at any point; nothing leaves the store until fabric is issued."
       permission="production.manage"
     >
@@ -78,6 +81,7 @@ export function BatchPage() {
   return (
     <ProductionPage
       title={data ? cutNumber(data.number) : "Cutting"}
+      back={{ href: "/cutting", label: "Back to cutting" }}
       description={data ? `Lot ${data.lot.lotNumber} · ${data.lot.article.name} · ${data.lot.fabric.name}` : undefined}
     >
       {batch.error ? (

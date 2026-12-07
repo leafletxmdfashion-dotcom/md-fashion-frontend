@@ -7,6 +7,13 @@ test("add purchase by fabric name, adjustment, ledger and reversal work end to e
   await login(page, "owner@garment.test");
   await expect(page).toHaveURL(/\/dashboard$/);
 
+  // Earlier browser flows can legitimately have posted stock in the current season.
+  await page.goto("/fabric/ledger");
+  const beforeLedger = page.getByLabel("Ledger summary");
+  await expect(beforeLedger).toHaveAttribute("aria-busy", "false");
+  const beforeSummary = await beforeLedger.innerText();
+  const beforeReceived = Number((/Received\s*\+([\d,]+(?:\.\d+)?)\s*kg/i.exec(beforeSummary)?.[1] ?? "0").replaceAll(",", ""));
+
   // A first purchase names a new fabric: it is created with a generated code.
   await page.goto("/fabric/purchases");
   await page.getByRole("button", { name: "Add purchase" }).first().click();
@@ -15,13 +22,13 @@ test("add purchase by fabric name, adjustment, ledger and reversal work end to e
   await expect(purchase.getByText("New fabric · its code is assigned when you save")).toBeVisible();
   await expect(purchase.getByLabel("Fabric description")).toHaveCount(0);
   await purchase.getByLabel("Quantity").fill("120");
-  await purchase.getByLabel("Rate").fill("450");
+  await purchase.getByLabel("Rate", { exact: true }).fill("450");
   await purchase.getByLabel("Reorder level").fill("50");
   await purchase.getByLabel("Supplier").fill("Sunrise Knits");
   await purchase.getByLabel("Invoice / bill no.").fill("INV-2401");
   await expect(purchase.getByText("Rs 54,000.00")).toBeVisible();
   await purchase.getByRole("button", { name: "Add purchase" }).click();
-  await expect(page.getByText(/FI-0001 added: 120 kg of Cotton Jersey \(new fabric FAB-\d{4}\)/)).toBeVisible();
+  await expect(page.getByText(/FI-\d{4} added: 120 kg of Cotton Jersey \(new fabric FAB-\d{4}\)/)).toBeVisible();
   await expect(purchase).toBeHidden();
 
   // The same name in another case is the same fabric: its unit and reorder level come along.
@@ -32,9 +39,13 @@ test("add purchase by fabric name, adjustment, ledger and reversal work end to e
   await expect(purchase.getByLabel("Reorder level")).toHaveValue("50");
   await expect(purchase.getByRole("radio", { name: "Meter" })).toBeDisabled();
   await purchase.getByLabel("Quantity").fill("40");
-  await purchase.getByLabel("Rate").fill("450");
+  await purchase.getByLabel("Rate", { exact: true }).fill("450");
   await purchase.getByRole("button", { name: "Add purchase" }).click();
   await expect(purchase).toBeHidden();
+  // Its number, whatever other specs bought before (FI-0002 on an empty database).
+  const second = /FI-\d{4}/.exec(
+    (await page.getByText(/FI-\d{4} added: 40 kg of Cotton Jersey/).textContent()) ?? "",
+  )![0];
   const rows = page.getByRole("row").filter({ hasText: "Cotton Jersey" });
   await expect(rows).toHaveCount(2);
 
@@ -71,20 +82,20 @@ test("add purchase by fabric name, adjustment, ledger and reversal work end to e
   await page.goto("/fabric/ledger");
   const allStats = page.getByLabel("Ledger summary");
   await expect(allStats).toContainText("Movements");
-  await expect(allStats).toContainText("+160 kg");
+  await expect(allStats).toContainText(`+${(beforeReceived + 160).toLocaleString("en-US")} kg`);
   await expect(allStats).toContainText("−10 kg");
 
   // Reverse the second purchase from the register.
   await page.goto("/fabric/purchases");
-  await page.getByLabel("Search purchases").fill("FI-0002");
+  await page.getByLabel("Search purchases").fill(second);
   await expect(rows).toHaveCount(1);
   await rows.click();
   const sheet = page.getByRole("dialog");
-  await expect(sheet).toContainText("FI-0002");
+  await expect(sheet).toContainText(second);
   await sheet.getByRole("button", { name: "Reverse purchase" }).click();
   await sheet.getByLabel("Reason").fill("Wrong roll entered");
   await sheet.getByRole("button", { name: "Reverse purchase" }).click();
-  await expect(page.getByText("FI-0002 reversed")).toBeVisible();
+  await expect(page.getByText(`${second} reversed`)).toBeVisible();
   await expect(rows).toContainText("Reversed");
 
   // The old Fabric Master address now opens Stock & Ledger.
@@ -108,7 +119,7 @@ test("a misspelt fabric is renamed from the ledger, and later purchases of the r
   const purchase = page.getByRole("dialog", { name: "Add purchase" });
   await purchase.getByLabel("Fabric name").fill("Lycra Jersy");
   await purchase.getByLabel("Quantity").fill("20");
-  await purchase.getByLabel("Rate").fill("300");
+  await purchase.getByLabel("Rate", { exact: true }).fill("300");
   await purchase.getByRole("button", { name: "Add purchase" }).click();
   await expect(purchase).toBeHidden();
 

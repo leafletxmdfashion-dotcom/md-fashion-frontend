@@ -1,10 +1,11 @@
 "use client";
 
 import { Loader2, RefreshCw, ServerCrash } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 
 import { AppShellSkeleton } from "@/components/app-shell-skeleton";
 import { Button } from "@/components/ui/button";
+import { setDisplayCalendar } from "@/lib/dates";
 
 import { useCurrentUser } from "../hooks/use-current-user";
 import { signOut } from "../lib/sign-out";
@@ -111,10 +112,14 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   if (user?.mustChangePassword) return <PasswordChangeRequired name={user.name} />;
 
   if (user) {
+    // Every date below is shown in this user's calendar. Set before the children render; the key
+    // remounts the app when the choice changes, so nothing keeps dates from the old calendar.
+    setDisplayCalendar(user.calendar);
+
     return (
       <>
         <SessionTimeout session={user.session} />
-        {children}
+        <Fragment key={user.calendar}>{children}</Fragment>
       </>
     );
   }

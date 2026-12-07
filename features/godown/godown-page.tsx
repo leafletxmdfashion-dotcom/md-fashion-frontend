@@ -10,10 +10,17 @@ import {
   Undo2,
   Warehouse,
   X,
+  GitMerge,
+  PackageCheck,
+  PackagePlus,
+  IndianRupee,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { factoryDay } from "@/lib/dates";
 import { DataTable, useDataTableState, type DataColumn } from "@/components/data-table/data-table";
 import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
@@ -21,8 +28,8 @@ import { SuggestInput } from "@/components/form/suggest-input";
 import { Page } from "@/components/page-header";
 import { StatCard, StatCardSkeleton } from "@/components/stat-card";
 import { StatusChip } from "@/components/status-chip";
+import { DateField } from "@/components/ui/date-field";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -34,6 +41,7 @@ import {
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -42,7 +50,9 @@ import { RequirePermission } from "@/features/auth/components/require-permission
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate, todayISO } from "@/features/fabric/lib/format";
-import { MergeItemsButton } from "@/features/production/components/item-tools";
+import { MergeItemsButton, MergeItemsDialog } from "@/features/production/components/item-tools";
+import { moneyText } from "@/features/production/lib/format";
+import { useSeasonAsOf } from "@/features/seasons/season-context";
 import { pieces } from "@/features/stitching/lib/format";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { ApiError } from "@/lib/api-client";
@@ -58,12 +68,14 @@ import {
   useMovements,
   useParties,
   useReverseDispatch,
+  useSimilarItems,
   useStock,
   type DispatchRow,
   type Movement,
   type MovementType,
   type StockItem,
 } from "./godown.api";
+import { ImportDetail, ImportDialog, ImportsTable } from "./imports";
 
 const count = (text: string | undefined) => (text?.trim() ? Number(text) : 0);
 
@@ -77,7 +89,13 @@ interface DispatchItem {
   quantities: Record<string, string>;
 }
 
-function DispatchDialog({ articleId, onOpenChange }: { articleId: string; onOpenChange: (open: boolean) => void }) {
+export function DispatchDialog({
+  articleId,
+  onOpenChange,
+}: {
+  articleId: string;
+  onOpenChange: (open: boolean) => void;
+}) {
   const stock = useStockItems();
   const parties = useParties();
   const create = useCreateDispatch();
@@ -187,12 +205,11 @@ function DispatchDialog({ articleId, onOpenChange }: { articleId: string; onOpen
               />
             </Field>
             <Field id="dispatch-date" label="Date">
-              <Input
+              <DateField
                 id="dispatch-date"
-                type="date"
                 max={todayISO()}
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
+                onChange={(value) => setDate(value)}
               />
             </Field>
           </div>
@@ -352,7 +369,13 @@ function DispatchDialog({ articleId, onOpenChange }: { articleId: string; onOpen
   );
 }
 
-function AdjustDialog({ articleId, onOpenChange }: { articleId: string; onOpenChange: (open: boolean) => void }) {
+export function AdjustDialog({
+  articleId,
+  onOpenChange,
+}: {
+  articleId: string;
+  onOpenChange: (open: boolean) => void;
+}) {
   const stock = useStockItems();
   const adjust = useAdjustStock();
   const [itemId, setItemId] = useState(articleId);
@@ -453,12 +476,11 @@ function AdjustDialog({ articleId, onOpenChange }: { articleId: string; onOpenCh
               />
             </Field>
             <Field id="adjust-date" label="Date">
-              <Input
+              <DateField
                 id="adjust-date"
-                type="date"
                 max={todayISO()}
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
+                onChange={(value) => setDate(value)}
               />
             </Field>
           </div>
@@ -552,7 +574,7 @@ function DispatchDetail({
             <p className="text-xs text-muted-foreground">
               Recorded by {data.createdBy}
               {data.reversal
-                ? ` · reversed ${formatDate(data.reversal.at.slice(0, 10))} by ${data.reversal.by}: ${data.reversal.reason}`
+                ? ` · reversed ${formatDate(factoryDay(data.reversal.at))} by ${data.reversal.by}: ${data.reversal.reason}`
                 : ""}
             </p>
             {reversing ? (
@@ -588,11 +610,28 @@ function DispatchDetail({
   );
 }
 
-function stockColumns(
-  canManage: boolean,
-  onDispatch: (articleId: string) => void,
-  onAdjust: (articleId: string) => void,
-): DataColumn<StockItem>[] {
+const fmt = (value: number) => value.toLocaleString("en-IN");
+
+function stockColumns(showMoney: boolean, archive: boolean): DataColumn<StockItem>[] {
+  const number = (
+    id: "lots" | "inProduction" | "toPack" | "packed" | "imported" | "dispatched",
+    header: string,
+    tone?: (item: StockItem) => string | false,
+  ): DataColumn<StockItem> => ({
+    id,
+    header,
+    align: "right",
+    sortable: true,
+    filter: { type: "number" },
+    className: id === "lots" || id === "dispatched" || id === "imported" ? "hidden lg:table-cell" : undefined,
+    skeleton: { width: "w-10" },
+    cell: (item) => (
+      <span className={cn("tabular-nums", item[id] === 0 ? "text-muted-foreground" : tone?.(item))}>
+        {fmt(item[id])}
+      </span>
+    ),
+  });
+
   return [
     {
       id: "item",
@@ -603,14 +642,37 @@ function stockColumns(
       skeleton: { sub: true, width: "w-32" },
       cell: (item) => (
         <>
-          <p className="font-medium">{item.article.name}</p>
+          {archive ? <span className="font-medium">{item.article.name}</span> : <Link
+            href={`/godown/${item.article.id}`}
+            className="font-medium hover:underline"
+            onClick={(event) => event.stopPropagation()}
+          >
+            {item.article.name}
+          </Link>}
           <p className="text-xs text-muted-foreground">{item.article.code}</p>
         </>
       ),
     },
+    ...(!archive ? [number("lots", "Lots"), number("inProduction", "In production", () => "text-info"),
+      number("toPack", "To pack", () => "font-medium text-warning"), number("packed", "Packed")] : []),
+    number("imported", "Imported"),
+    {
+      id: "balance",
+      header: "In godown",
+      align: "right",
+      sortable: true,
+      filter: { type: "number" },
+      skeleton: { width: "w-10" },
+      cell: (item) => (
+        <span className={cn("font-semibold tabular-nums", item.balance === 0 && "text-muted-foreground")}>
+          {fmt(item.balance)}
+        </span>
+      ),
+    },
     {
       id: "sizes",
-      header: "In stock by size",
+      header: "In godown by size",
+      className: "hidden md:table-cell",
       filter: { type: "text", placeholder: "Size, e.g. M" },
       skeleton: { width: "w-32" },
       cell: (item) => {
@@ -633,77 +695,56 @@ function stockColumns(
         );
       },
     },
-    {
-      id: "in",
-      header: "In",
-      align: "right",
-      sortable: true,
-      filter: { type: "number" },
-      skeleton: { width: "w-10" },
-      cell: (item) => <span className="text-success tabular-nums">{item.in.toLocaleString("en-IN")}</span>,
-    },
-    {
-      id: "out",
-      header: "Out",
-      align: "right",
-      sortable: true,
-      filter: { type: "number" },
-      skeleton: { width: "w-10" },
-      cell: (item) => <span className="text-muted-foreground tabular-nums">{item.out.toLocaleString("en-IN")}</span>,
-    },
-    {
-      id: "balance",
-      header: "In stock",
-      align: "right",
-      sortable: true,
-      filter: { type: "number" },
-      skeleton: { width: "w-10" },
-      cell: (item) => <span className="font-semibold tabular-nums">{item.balance.toLocaleString("en-IN")}</span>,
-    },
+    number("dispatched", "Dispatched"),
+    ...(showMoney
+      ? [
+          {
+            id: "value",
+            header: "Stock value",
+            align: "right" as const,
+            sortable: true,
+            filter: { type: "number" as const },
+            className: "hidden md:table-cell",
+            skeleton: { width: "w-16" },
+            cell: (item: StockItem) =>
+              item.value === null || item.balance === 0 ? (
+                <span className="text-muted-foreground">—</span>
+              ) : (
+                <span
+                  className="tabular-nums"
+                  title={item.provisional ? "At cost · provisional: a lot behind it is still open" : "At cost"}
+                >
+                  {moneyText(item.value)}
+                  {item.provisional ? <span className="text-muted-foreground">*</span> : null}
+                </span>
+              ),
+          },
+        ]
+      : []),
     {
       id: "lastMovement",
       header: "Last movement",
-      className: "hidden md:table-cell",
+      className: "hidden xl:table-cell",
       sortable: true,
       filter: { type: "date" },
       skeleton: { width: "w-20" },
       cell: (item) => (
         <span className="whitespace-nowrap text-muted-foreground">
-          {item.lastMovementAt ? formatDate(item.lastMovementAt.slice(0, 10)) : "—"}
+          {item.lastMovementAt ? formatDate(factoryDay(item.lastMovementAt)) : "—"}
         </span>
       ),
     },
-    ...(canManage
-      ? [
-          {
-            id: "actions",
-            header: "Actions",
-            headerHidden: true,
-            hideable: false,
-            align: "right" as const,
-            className: "w-40",
-            skeleton: { width: "w-24" },
-            cell: (item: StockItem) => (
-              <span className="flex justify-end gap-1 whitespace-nowrap">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={item.balance === 0}
-                  onClick={() => onDispatch(item.article.id)}
-                >
-                  Dispatch
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => onAdjust(item.article.id)}>
-                  Count
-                </Button>
-              </span>
-            ),
-          },
-        ]
-      : []),
   ];
 }
 
+const STOCK_VIEWS = [
+  { value: "", label: "All items" },
+  { value: "in", label: "In godown" },
+  { value: "production", label: "In production" },
+  { value: "pack", label: "To pack" },
+] as const;
+
+/** One row per item (design), every lot added together; a row opens the item's page. */
 function StockTable({
   canManage,
   onDispatch,
@@ -713,17 +754,28 @@ function StockTable({
   onDispatch: (articleId: string) => void;
   onAdjust: (articleId: string) => void;
 }) {
-  const columns = useMemo(() => stockColumns(canManage, onDispatch, onAdjust), [canManage, onDispatch, onAdjust]);
+  const router = useRouter();
+  const { data: user } = useCurrentUser();
+  const showMoney = hasPermission(user, "costing.view");
+  const asOf = useSeasonAsOf();
+  const archive = Boolean(asOf.asOf);
+  const columns = useMemo(() => stockColumns(showMoney, archive), [showMoney, archive]);
   const table = useDataTableState(columns, ["stock"]);
-  const includeEmpty = table.filters.stock === "all";
+  const view = archive && ["production", "pack"].includes(table.filters.stock ?? "") ? "" : (table.filters.stock ?? "");
   // Search, filters and sort run on the server, so the list and its export always agree.
-  const columnParams = Object.fromEntries(Object.entries(table.params).filter(([key]) => key !== "stock"));
-  const params = { ...columnParams, inStock: includeEmpty ? undefined : "true" };
-  const stock = useStock({ ...params, page: table.page, pageSize: table.pageSize });
+  const columnParams = Object.fromEntries(Object.entries(table.params).filter(([key]) => key !== "stock" &&
+    !(archive && /^(lots|inProduction|toPack|packed)(Min|Max)?$/.test(key))));
+  const params = {
+    ...columnParams,
+    inStock: view === "in" ? "true" : undefined,
+    inProductionMin: view === "production" ? "1" : columnParams.inProductionMin,
+    toPackMin: view === "pack" ? "1" : columnParams.toPackMin,
+  };
+  const stock = useStock({ ...params, ...asOf, page: table.page, pageSize: table.pageSize });
 
   return (
     <DataTable
-      id="godown-stock"
+      id="godown-items"
       columns={columns}
       rows={stock.data?.items}
       rowId={(item) => item.article.id}
@@ -736,26 +788,108 @@ function StockTable({
       searchLabel="Search items"
       searchPlaceholder="Search item, code or size…"
       exportPath="/godown/stock/export"
-      exportParams={params}
-      isEmpty={stock.data?.total === 0 && Object.keys(columnParams).length === 0 && !includeEmpty}
+      exportParams={{ ...params, ...asOf }}
+      isEmpty={stock.data?.total === 0 && Object.keys(columnParams).length === 0 && !view}
       empty={{
         icon: Warehouse,
-        title: "The godown is empty",
-        description: "Packed pieces arrive here automatically, by item and size.",
+        title: "No items yet",
+        description: "Items appear here once a lot is cut; packed pieces reach the godown automatically.",
       }}
+      {...(!archive ? { onRowClick: (item: StockItem) => router.push(`/godown/${item.article.id}`) } : {})}
+      {...(!archive ? { rowActions: (item: StockItem) => (
+        <>
+          <DropdownMenuItem onClick={() => router.push(`/godown/${item.article.id}`)}>Open item</DropdownMenuItem>
+          {canManage ? (
+            <>
+              <DropdownMenuItem disabled={item.balance === 0} onClick={() => onDispatch(item.article.id)}>
+                Dispatch
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => onAdjust(item.article.id)}>Correct a count</DropdownMenuItem>
+            </>
+          ) : null}
+        </>
+      ) } : {})}
       toolbarStart={
-        <div className="flex items-center gap-2 pl-1">
-          <Checkbox
-            id="include-empty"
-            checked={includeEmpty}
-            onCheckedChange={(checked) => table.setFilters({ stock: checked === true ? "all" : "" })}
-          />
-          <Label htmlFor="include-empty" className="text-[13px] font-normal whitespace-nowrap">
-            Include items with no stock
-          </Label>
-        </div>
+        <SegmentedControl
+          aria-label="Show"
+          value={view as (typeof STOCK_VIEWS)[number]["value"]}
+          onValueChange={(value) => table.setFilters({ stock: value })}
+          options={archive ? STOCK_VIEWS.slice(0, 2) : STOCK_VIEWS}
+        />
       }
     />
+  );
+}
+
+/** Items whose names look like the same design, with a one-click way into merging them. */
+function SimilarItems() {
+  const similar = useSimilarItems(true);
+  const [merging, setMerging] = useState<{ targetId: string; sourceIds: string[]; key: number } | null>(null);
+  const [hidden, setHidden] = useState(false);
+  const groups = similar.data ?? [];
+
+  if (hidden || groups.length === 0) return null;
+
+  return (
+    <section
+      className="grid gap-3 rounded-lg border border-warning/35 bg-warning-soft/40 p-4"
+      aria-labelledby="similar-items"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex items-start gap-3">
+          <GitMerge className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+          <div>
+            <h2 id="similar-items" className="text-[13px] font-semibold">
+              {groups.length === 1 ? "1 group of items looks" : `${groups.length} groups of items look`} like the same
+              design
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Merge them so every lot and all stock of the design show as one item.
+            </p>
+          </div>
+        </div>
+        <Button variant="ghost" size="sm" onClick={() => setHidden(true)}>
+          Hide
+        </Button>
+      </div>
+      <ul className="grid gap-2 md:grid-cols-2">
+        {groups.slice(0, 6).map((group) => (
+          <li
+            key={group.items.map((item) => item.id).join()}
+            className="flex items-center justify-between gap-3 rounded-md border bg-card px-3 py-2"
+          >
+            <p className="min-w-0 truncate text-[13px]">
+              {group.items.map((item, index) => (
+                <span key={item.id}>
+                  {index > 0 ? <span className="text-muted-foreground"> · </span> : null}
+                  <span className={index === 0 ? "font-medium" : undefined}>{item.name}</span>
+                </span>
+              ))}
+            </p>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                setMerging({
+                  targetId: group.items[0]!.id,
+                  sourceIds: group.items.slice(1).map((item) => item.id),
+                  key: Date.now(),
+                })
+              }
+            >
+              Review
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {merging ? (
+        <MergeItemsDialog
+          key={merging.key}
+          initial={merging}
+          onOpenChange={(open) => (open ? undefined : setMerging(null))}
+        />
+      ) : null}
+    </section>
   );
 }
 
@@ -765,6 +899,7 @@ const MOVEMENT_COLUMNS: DataColumn<Movement>[] = [
     header: "Date",
     sortable: true,
     filter: { type: "date" },
+    season: true,
     skeleton: { width: "w-20" },
     cell: (row) => <span className="whitespace-nowrap">{formatDate(row.date)}</span>,
   },
@@ -823,13 +958,11 @@ const MOVEMENT_COLUMNS: DataColumn<Movement>[] = [
   },
 ];
 
-function MovementsTable() {
+/** Every stock movement; one item's only when articleId is given (its own page). */
+export function MovementsTable({ articleId }: { articleId?: string }) {
   const table = useDataTableState(MOVEMENT_COLUMNS);
-  const moves = useMovements({
-    ...table.params,
-    page: table.page,
-    pageSize: table.pageSize,
-  });
+  const params = articleId ? { ...table.params, articleId } : table.params;
+  const moves = useMovements({ ...params, page: table.page, pageSize: table.pageSize });
 
   return (
     <div className="grid gap-2">
@@ -849,6 +982,7 @@ function MovementsTable() {
         isEmpty={Object.keys(table.params).length === 0}
         empty={{ icon: ClipboardList, title: "No stock movements yet" }}
         exportPath="/godown/movements/export"
+        exportParams={params}
       />
     </div>
   );
@@ -865,6 +999,7 @@ const DISPATCH_COLUMNS: DataColumn<DispatchRow>[] = [
     header: "Date",
     sortable: true,
     filter: { type: "date" },
+    season: true,
     skeleton: { sub: true, width: "w-20" },
     cell: (row) => (
       <>
@@ -952,20 +1087,25 @@ function DispatchTable({ onOpen }: { onOpen: (id: string) => void }) {
   );
 }
 
-const TABS = ["stock", "movements", "dispatches"] as const;
+const TABS = ["stock", "movements", "dispatches", "imports"] as const;
 
 export function GodownPage() {
   const { data: user } = useCurrentUser();
   const { filters, resetTo: setFilters } = useUrlFilters(["tab"]);
   const tab = (TABS as readonly string[]).includes(filters.tab ?? "") ? filters.tab! : "stock";
-  const summary = useStock({ pageSize: 1 }).data?.summary;
+  const asOf = useSeasonAsOf();
+  const overview = useStock({ pageSize: 1, ...asOf }).data;
+  const summary = overview?.summary;
   const [dialog, setDialog] = useState<{
     kind: "dispatch" | "adjust";
     articleId: string;
     key: number;
   } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [importing, setImporting] = useState(0);
+  const [openImport, setOpenImport] = useState<string | null>(null);
   const canManage = hasPermission(user, "godown.manage");
+  const canImport = hasPermission(user, "godown.import");
   const canMerge = hasPermission(user, "production.manage");
   const close = (value: boolean) => (value ? undefined : setDialog(null));
 
@@ -973,67 +1113,106 @@ export function GodownPage() {
     <RequirePermission permission="godown.view" title="Godown">
       <Page
         title="Godown"
-        description="Finished goods by item and size. Packing brings stock in; dispatches take it out."
+        description="Every item and design with all its lots together: in production, to pack and in the godown. Open an item for its sizes and lots."
         actions={
-          canManage ? (
+          canManage || canMerge || canImport ? (
             <>
               {canMerge ? <MergeItemsButton /> : null}
-              <Button variant="outline" onClick={() => setDialog({ kind: "adjust", articleId: "", key: Date.now() })}>
-                Correct a count
-              </Button>
-              <Button
-                onClick={() =>
-                  setDialog({
-                    kind: "dispatch",
-                    articleId: "",
-                    key: Date.now(),
-                  })
-                }
-              >
-                <Truck aria-hidden />
-                Dispatch
-              </Button>
+              {canImport ? (
+                <Button variant="outline" onClick={() => setImporting(Date.now())}>
+                  <PackagePlus aria-hidden />
+                  Import items
+                </Button>
+              ) : null}
+              {canManage ? (
+                <>
+                  <Button
+                    variant="outline"
+                    onClick={() => setDialog({ kind: "adjust", articleId: "", key: Date.now() })}
+                  >
+                    Correct a count
+                  </Button>
+                  <Button
+                    onClick={() =>
+                      setDialog({
+                        kind: "dispatch",
+                        articleId: "",
+                        key: Date.now(),
+                      })
+                    }
+                  >
+                    <Truck aria-hidden />
+                    Dispatch
+                  </Button>
+                </>
+              ) : null}
             </>
           ) : null
         }
       >
         <div className="grid gap-5">
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {asOf.asOf ? <p className="rounded-lg border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">Stock and movements are shown at season close. Current production queues and item details are available in the current season.</p> : null}
+          <div
+            className={cn(
+              "grid grid-cols-2 gap-3",
+              overview?.totals.value !== null && overview?.totals.value !== undefined
+                ? "lg:grid-cols-5"
+                : "lg:grid-cols-4",
+            )}
+          >
             {summary ? (
               <>
                 <StatCard
                   label="Pieces in stock"
                   icon={Warehouse}
                   value={summary.pieces.toLocaleString("en-IN")}
-                  context={`${summary.items} items · ${summary.sizes} sizes`}
+                  context={`${summary.items} ${summary.items === 1 ? "item" : "items"} · ${summary.sizes} ${summary.sizes === 1 ? "size" : "sizes"}`}
                   onClick={() => setFilters({ tab: "" })}
                 />
                 <StatCard
-                  label="In this month"
+                  label={asOf.asOf ? "In this season" : "In this month"}
                   icon={ArrowDownToLine}
                   value={summary.inThisMonth.toLocaleString("en-IN")}
-                  context="Packed into the godown"
+                  context="Packed and imported into the godown"
                   tone="success"
                   onClick={() => setFilters({ tab: "movements" })}
                 />
                 <StatCard
-                  label="Out this month"
+                  label={asOf.asOf ? "Out this season" : "Out this month"}
                   icon={ArrowUpFromLine}
                   value={summary.outThisMonth.toLocaleString("en-IN")}
                   context="Dispatched and counted out"
                   onClick={() => setFilters({ tab: "dispatches" })}
                 />
-                <StatCard label="Items in stock" value={String(summary.items)} context="Items / designs with pieces" />
+                {!asOf.asOf ? <StatCard
+                  label="To pack"
+                  icon={PackageCheck}
+                  value={(overview?.totals.toPack ?? 0).toLocaleString("en-IN")}
+                  context={`${(overview?.totals.inProduction ?? 0).toLocaleString("en-IN")} still in production`}
+                  tone={overview?.totals.toPack ? "warning" : "default"}
+                  href="/packing"
+                /> : null}
+                {overview?.totals.value !== null && overview?.totals.value !== undefined ? (
+                  <StatCard
+                    label="Stock value"
+                    icon={IndianRupee}
+                    value={moneyText(overview.totals.value)}
+                    context="At cost: lot cost per piece, import bill rate"
+                    {...(!asOf.asOf ? { href: "/reports?report=finished-goods" } : {})}
+                  />
+                ) : null}
               </>
             ) : (
               Array.from({ length: 4 }, (_, index) => <StatCardSkeleton key={index} />)
             )}
           </div>
+          {canMerge ? <SimilarItems /> : null}
           <Tabs value={tab} onValueChange={(value) => setFilters({ tab: value === "stock" ? "" : String(value) })}>
             <TabsList>
-              <TabsTrigger value="stock">Stock</TabsTrigger>
+              <TabsTrigger value="stock">Items</TabsTrigger>
               <TabsTrigger value="movements">In & out</TabsTrigger>
               <TabsTrigger value="dispatches">Dispatches</TabsTrigger>
+              <TabsTrigger value="imports">Imports</TabsTrigger>
             </TabsList>
           </Tabs>
           {tab === "stock" ? (
@@ -1044,12 +1223,27 @@ export function GodownPage() {
             />
           ) : tab === "movements" ? (
             <MovementsTable />
+          ) : tab === "imports" ? (
+            <ImportsTable canImport={canImport} onImport={() => setImporting(Date.now())} onOpen={setOpenImport} />
           ) : (
             <DispatchTable onOpen={setOpen} />
           )}
         </div>
         {dialog?.kind === "dispatch" ? (
           <DispatchDialog key={dialog.key} articleId={dialog.articleId} onOpenChange={close} />
+        ) : null}
+        {importing ? (
+          <ImportDialog
+            key={importing}
+            onOpenChange={(value) => (value ? undefined : setImporting(0))}
+            onDone={(id) => {
+              setFilters({ tab: "imports" });
+              setOpenImport(id);
+            }}
+          />
+        ) : null}
+        {openImport ? (
+          <ImportDetail id={openImport} onOpenChange={(value) => (value ? undefined : setOpenImport(null))} />
         ) : null}
         {dialog?.kind === "adjust" ? (
           <AdjustDialog key={dialog.key} articleId={dialog.articleId} onOpenChange={close} />

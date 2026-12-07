@@ -9,9 +9,23 @@ export type RollStatus = BatchStatus;
 
 export type WeightSource = "MEASURED" | "CALCULATED";
 
-export type KarigarCategory = "CUTTING_MASTER" | "TAILOR" | "HELPER" | "PACKER" | "STAFF" | "OTHER";
+/** What a person works as. Mirrors KARIGAR_CATEGORIES in md_backend karigar.schema.ts. */
+export const KARIGAR_CATEGORIES = [
+  "KARIGAR",
+  "CUTTING_MASTER",
+  "STITCHING_SUPERVISOR",
+  "PACKING_STAFF",
+  "GODOWN_STAFF",
+  "STORE_KEEPER",
+  "MANAGER",
+  "ACCOUNTANT",
+  "STAFF",
+  "OTHER",
+] as const;
 
-export type PayMode = "PER_PIECE" | "PER_PALA" | "PER_KG" | "FIXED_JOB" | "SALARY";
+export type KarigarCategory = (typeof KARIGAR_CATEGORIES)[number];
+
+export type PayMode = "PER_PIECE" | "PER_PALA" | "PER_KG" | "FIXED_JOB" | "SALARY" | "SEASONAL";
 
 export type ListFilters = Record<string, string | number | undefined>;
 
@@ -90,7 +104,8 @@ export interface KarigarInput {
   phone: string | null;
   category: KarigarCategory;
   payMode: PayMode;
-  payRate: number;
+  /** Left out without See prices & costs: the person keeps their rate (a new one gets 0). */
+  payRate?: number;
   active: boolean;
   notes: string | null;
   /** Left out: the login link stays as it is. Changing it needs users.manage. */
@@ -190,7 +205,15 @@ export interface CuttingMovement {
 
 export interface LotCostEntry {
   id: string;
-  kind: "FABRIC_CONSUMED" | "FABRIC_WASTAGE" | "CUTTING_LABOUR";
+  kind:
+    | "FABRIC_CONSUMED"
+    | "FABRIC_WASTAGE"
+    | "CUTTING_LABOUR"
+    | "STITCHING_LABOUR"
+    | "PACKING_LABOUR"
+    | "ACCESSORIES"
+    | "PROCESSING"
+    | "OTHER_DIRECT";
   batchNumber: number;
   date: string;
   quantity: string;
@@ -207,13 +230,16 @@ export interface LotDetail {
   targetQuantity: number | null;
   notes: string | null;
   article: { id: string; code: string; name: string };
+  /** Null for a lot made from wastage. */
   fabric: {
     id: string;
     code: string;
     name: string;
     unit: string;
     balanceKg: string;
-  };
+  } | null;
+  /** CUTTING, or WASTAGE for a lot made from wastage. */
+  source: "CUTTING" | "WASTAGE";
   createdBy: string | null;
   createdAt: string;
   batches: BatchListItem[];
@@ -286,7 +312,8 @@ export interface Batch {
     finalizedAt: string;
     finalizedBy: string | null;
   } | null;
-  costs: { fabricCost: string | null; earningAmount: string | null } | null;
+  /** provisional: a fabric bill was pending at cutting; the cost is re-posted when it is added. */
+  costs: { fabricCost: string | null; earningAmount: string | null; provisional: boolean } | null;
   outputs: {
     colourName: string;
     sizeLabel: string;

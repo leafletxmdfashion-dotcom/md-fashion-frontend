@@ -1,18 +1,18 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
-import { JogadiPage } from "@/features/stitching/components/jogadi-page";
+import { SettingsPage } from "@/features/settings/settings-page";
 
 // Rendered only after AuthGuard confirms the session; see app/(dashboard)/users/page.tsx.
 export const instant = false;
 
-export const metadata: Metadata = { title: "Jogadi Teams" };
+export const metadata: Metadata = { title: "Settings" };
 
-// The view reads filters from the query string, hence the Suspense boundary.
+// The open tab lives in the query string, hence the Suspense boundary.
 export default function Page() {
   return (
     <Suspense>
-      <JogadiPage />
+      <SettingsPage />
     </Suspense>
   );
 }

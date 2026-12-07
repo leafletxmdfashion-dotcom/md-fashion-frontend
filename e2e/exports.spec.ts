@@ -26,7 +26,7 @@ async function createPeople(page: Page, count: number) {
         headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
         body: JSON.stringify({
           name: `Export Person ${String(i).padStart(2, "0")}`,
-          category: "HELPER",
+          category: "KARIGAR",
           payMode: "PER_PIECE",
           payRate: 1,
         }),
