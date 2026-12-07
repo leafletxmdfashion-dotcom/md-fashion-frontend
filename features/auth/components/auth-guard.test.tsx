@@ -32,6 +32,7 @@ function userWith(session: Partial<CurrentUser["session"]> = {}): CurrentUser {
     phone: null,
     mustChangePassword: false,
     karigarId: null,
+  calendar: "AD",
     session: {
       expiresAt: new Date(Date.now() + HOUR).toISOString(),
       idleTimeoutMinutes: 120,

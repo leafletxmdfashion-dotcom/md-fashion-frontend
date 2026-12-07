@@ -1,11 +1,12 @@
 "use client";
 
-import { format } from "date-fns";
 import { Loader2, ReceiptText, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { factoryDay } from "@/lib/dates";
+import { formatDateTime } from "@/lib/dates";
 import { DetailList, DetailRow, DetailSection, DetailStats } from "@/components/detail-list";
 import { Field } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
@@ -175,7 +176,7 @@ export function InwardDetailSheet({
                     {inward.billStatus === "PENDING"
                       ? "Not received yet"
                       : inward.billed
-                        ? `Added ${formatDate(inward.billed.at.slice(0, 10))}${inward.billed.by ? ` by ${inward.billed.by}` : ""}`
+                        ? `Added ${formatDate(factoryDay(inward.billed.at))}${inward.billed.by ? ` by ${inward.billed.by}` : ""}`
                         : "With the purchase"}
                   </DetailRow>
                   <DetailRow label="Notes">{inward.notes}</DetailRow>
@@ -185,12 +186,12 @@ export function InwardDetailSheet({
               <DetailSection title="Record">
                 <DetailList>
                   <DetailRow label="Posted by">{inward.createdBy}</DetailRow>
-                  <DetailRow label="Posted at">{format(new Date(inward.createdAt), "d MMM yyyy, h:mm a")}</DetailRow>
+                  <DetailRow label="Posted at">{formatDateTime(inward.createdAt)}</DetailRow>
                   {inward.reversal ? (
                     <>
                       <DetailRow label="Reversed by">{inward.reversal.by}</DetailRow>
                       <DetailRow label="Reversed at">
-                        {format(new Date(inward.reversal.at), "d MMM yyyy, h:mm a")}
+                        {formatDateTime(inward.reversal.at)}
                       </DetailRow>
                       <DetailRow label="Reason">{inward.reversal.reason}</DetailRow>
                     </>

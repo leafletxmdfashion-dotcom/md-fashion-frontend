@@ -13,8 +13,8 @@ import { toast } from "sonner";
 
 import { Page } from "@/components/page-header";
 import { EmptyState, ErrorState } from "@/components/states";
+import { DateField } from "@/components/ui/date-field";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -26,7 +26,8 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { RequirePermission } from "@/features/auth/components/require-permission";
-import { formatDate, todayISO } from "@/features/fabric/lib/format";
+import { addDays } from "@/lib/calendar";
+import { formatDate, monthAt, todayISO, yearAt } from "@/lib/dates";
 import { useLots } from "@/features/production/hooks/use-production";
 import { useSettings } from "@/features/settings/settings.api";
 import { useSeason } from "@/features/seasons/season-context";
@@ -43,7 +44,8 @@ import type { ReportData, ReportMeta } from "./reports.types";
 
 // Mirrors md_backend/src/modules/reports: every report is computed live from posted records.
 
-const monthStart = () => `${todayISO().slice(0, 8)}01`;
+// Months and years are the user's calendar (BS months start mid-AD-month).
+const monthStart = () => monthAt().from;
 
 const PRESETS = [
   { value: "month", label: "This month" },
@@ -54,24 +56,16 @@ const PRESETS = [
 
 function presetRange(preset: string): { from: string; to: string } {
   const today = todayISO();
-  const [year = 2000, month = 1] = today.split("-").map(Number);
 
   if (preset === "last-month") {
-    const first = new Date(Date.UTC(year, month - 2, 1));
-    const last = new Date(Date.UTC(year, month - 1, 0));
+    const { from, to } = monthAt(addDays(monthStart(), -1));
 
-    return { from: first.toISOString().slice(0, 10), to: last.toISOString().slice(0, 10) };
+    return { from, to };
   }
 
-  if (preset === "90") {
-    const from = new Date(`${today}T00:00:00Z`);
+  if (preset === "90") return { from: addDays(today, -89), to: today };
 
-    from.setUTCDate(from.getUTCDate() - 89);
-
-    return { from: from.toISOString().slice(0, 10), to: today };
-  }
-
-  if (preset === "year") return { from: `${year}-01-01`, to: today };
+  if (preset === "year") return { from: yearAt(today).from, to: today };
 
   return { from: monthStart(), to: today };
 }
@@ -230,23 +224,21 @@ function ReportView({ meta, reports, category }: { meta: ReportMeta; reports: Re
                 </SelectContent>
               </Select>
               <div className="flex items-center gap-1.5">
-                <Input
-                  type="date"
+                <DateField
                   aria-label="From"
                   className="w-38 bg-card"
                   max={to}
                   value={from}
-                  onChange={(event) => event.target.value && url.setFilters({ from: event.target.value })}
+                  onChange={(value) => value && url.setFilters({ from: value })}
                 />
                 <span className="text-[13px] text-muted-foreground">to</span>
-                <Input
-                  type="date"
+                <DateField
                   aria-label="To"
                   className="w-38 bg-card"
                   min={from}
                   max={todayISO()}
                   value={to}
-                  onChange={(event) => event.target.value && url.setFilters({ to: event.target.value })}
+                  onChange={(value) => value && url.setFilters({ to: value })}
                 />
               </div>
             </>

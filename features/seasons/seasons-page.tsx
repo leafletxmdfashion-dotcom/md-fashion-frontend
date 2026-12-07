@@ -25,6 +25,7 @@ import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
 import { Page } from "@/components/page-header";
 import { ErrorState } from "@/components/states";
+import { DateField } from "@/components/ui/date-field";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -36,13 +37,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { RequirePermission } from "@/features/auth/components/require-permission";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
-import { formatDate, todayISO } from "@/features/fabric/lib/format";
+import { formatDate, todayISO, yearKey } from "@/lib/dates";
 import { ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 
 import { seasonSlug } from "./season-context";
 import { NoSeasonBanner } from "./season-switcher";
-import { compactMoney, Metrics, Pill, StepHeading, wholeMoney } from "./season-ui";
+import { compactMoney, fabricText, hasFabric, Metrics, Pill, StepHeading, wholeMoney } from "./season-ui";
 import {
   useCloseCheck,
   useCuttingMasters,
@@ -85,6 +86,31 @@ function FormActions({ children }: { children: React.ReactNode }) {
 }
 
 // ---------- dialogs ----------
+
+/**
+ * What to know about a start date: any past or future day works, but not before the last season
+ * ended; work dated before a future start is refused until that day.
+ */
+function startHint(
+  startDate: string,
+  { earliest, lastName, firstPosting }: { earliest: string | null; lastName: string | null; firstPosting: string | null },
+): string | undefined {
+  const today = todayISO();
+
+  if (startDate && startDate > today) {
+    return `Starts in the future: nothing can be dated before ${formatDate(startDate)} until then. You can move the start later.`;
+  }
+
+  if (firstPosting) {
+    return `Your records go back to ${formatDate(firstPosting)}. Start on or before that so they belong to this season.`;
+  }
+
+  if (earliest && lastName) {
+    return `${lastName} ended on ${formatDate(earliest)}. Start on or after that day, in the past or the future.`;
+  }
+
+  return "Any day, past or future.";
+}
 
 /** Starts a season: a name and the day it starts. It runs until the admin ends it. */
 function StartDialog({ data, onOpenChange }: { data: SeasonList; onOpenChange: (open: boolean) => void }) {
@@ -155,21 +181,17 @@ function StartDialog({ data, onOpenChange }: { data: SeasonList; onOpenChange: (
             id="season-start"
             label="Starts on"
             error={errors.startDate}
-            description={
-              first && next.firstPosting
-                ? `Your records go back to ${formatDate(next.firstPosting)}. Start on or before that so they belong to this season.`
-                : next.earliestStart && next.lastName
-                  ? `${next.lastName} ended on ${formatDate(next.earliestStart)}. You can start the next season that day.`
-                  : undefined
-            }
+            description={startHint(startDate, {
+              earliest: next.earliestStart,
+              lastName: next.lastName,
+              firstPosting: first ? next.firstPosting : null,
+            })}
           >
-            <Input
+            <DateField
               {...fieldProps("season-start", errors.startDate)}
-              type="date"
               min={next.earliestStart ?? undefined}
-              max={todayISO()}
               value={startDate}
-              onChange={(event) => setStartDate(event.target.value)}
+              onChange={(value) => setStartDate(value)}
             />
           </Field>
           <Field id="season-notes" label="Notes" description="Optional">
@@ -200,9 +222,20 @@ function StartDialog({ data, onOpenChange }: { data: SeasonList; onOpenChange: (
   );
 }
 
-function EditDialog({ season, onOpenChange }: { season: Season; onOpenChange: (open: boolean) => void }) {
+function EditDialog({
+  season,
+  earliest,
+  lastName,
+  onOpenChange,
+}: {
+  season: Season;
+  earliest: string | null;
+  lastName: string | null;
+  onOpenChange: (open: boolean) => void;
+}) {
   const updateSeason = useUpdateSeason();
   const [name, setName] = useState(season.name);
+  const [startDate, setStartDate] = useState(season.startDate);
   const [notes, setNotes] = useState(season.notes ?? "");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -213,8 +246,15 @@ function EditDialog({ season, onOpenChange }: { season: Season; onOpenChange: (o
 
     if (!name.trim()) return setErrors({ name: "Give the season a name." });
 
+    if (!startDate) return setErrors({ startDate: "Choose when the season starts." });
+
     try {
-      await updateSeason.mutateAsync({ id: season.id, name: name.trim(), notes: notes.trim() || null });
+      await updateSeason.mutateAsync({
+        id: season.id,
+        name: name.trim(),
+        notes: notes.trim() || null,
+        ...(startDate !== season.startDate ? { startDate } : {}),
+      });
       toast.success("Season saved.");
       onOpenChange(false);
     } catch (caught) {
@@ -230,7 +270,10 @@ function EditDialog({ season, onOpenChange }: { season: Season; onOpenChange: (o
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="text-lg font-semibold">Edit {season.name}</DialogTitle>
-          <DialogDescription>It started on {formatDate(season.startDate)}; that stays.</DialogDescription>
+          <DialogDescription>
+            Rename it, change its notes, or correct when it started. Work already posted in it keeps the start on or
+            before its first date.
+          </DialogDescription>
         </DialogHeader>
         <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-5">
           {formError ? <FormAlert>{formError}</FormAlert> : null}
@@ -240,6 +283,19 @@ function EditDialog({ season, onOpenChange }: { season: Season; onOpenChange: (o
               maxLength={60}
               value={name}
               onChange={(event) => setName(event.target.value)}
+            />
+          </Field>
+          <Field
+            id="edit-start"
+            label="Starts on"
+            error={errors.startDate}
+            description={startHint(startDate, { earliest, lastName, firstPosting: null })}
+          >
+            <DateField
+              {...fieldProps("edit-start", errors.startDate)}
+              min={earliest ?? undefined}
+              value={startDate}
+              onChange={(value) => setStartDate(value)}
             />
           </Field>
           <Field id="edit-notes" label="Notes" description="Optional">
@@ -341,6 +397,9 @@ function InHandRow({ value, label, href }: { value: string; label: string; href:
   );
 }
 
+/** Whole days from one YYYY-MM-DD to another (UTC dates, so no daylight-saving drift). */
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+
 interface InHandItem {
   value: string;
   label: string;
@@ -348,7 +407,7 @@ interface InHandItem {
 }
 
 /**
- * Ends the open season today: fix what blocks it, look over the work that carries on, review the
+ * Ends the open season on the day chosen (today by default): fix what blocks it, look over the work that carries on, review the
  * cutting pay it settles and what the season did, confirm. Then: its summary, or start the next one.
  */
 function EndDialog({
@@ -369,15 +428,29 @@ function EndDialog({
   const [confirmed, setConfirmed] = useState(false);
   const [ended, setEnded] = useState<Season | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [endError, setEndError] = useState<string | undefined>();
   // Only what was checked since the wizard opened: a cached check can miss work posted since.
   const data = check.isFetchedAfterMount ? check.data : undefined;
-  const today = todayISO();
+  // Today by default (the start day for a season that has not started); any later day can be chosen.
+  const [chosenEnd, setChosenEnd] = useState<string | null>(null);
+  const endDate = chosenEnd ?? data?.end.suggested ?? "";
+  const earliestEnd = data
+    ? [season.startDate, data.end.lastPosting ?? season.startDate].sort().at(-1)!
+    : season.startDate;
+  const endProblem = !endDate
+    ? "Choose the day the season ends."
+    : endDate < earliestEnd
+      ? earliestEnd === season.startDate
+        ? `The season starts on ${formatDate(season.startDate)}: end it on that day or later.`
+        : `Work is dated up to ${formatDate(earliestEnd)}: end the season on that day or later.`
+      : undefined;
+  const endDays = endDate && !endProblem ? daysBetween(season.startDate, endDate) + 1 : null;
   const missing = [...new Set(data?.cuttingPay.flatMap((person) => person.missingRates) ?? [])];
   const pendingPieces = sum(data?.cuttingPay ?? [], (person) => person.pending);
   const blocking = data
     ? data.blockers.length + (missing.length > 0 ? 1 : 0) + (pendingPieces > 0 && !payAtCut ? 1 : 0)
     : 0;
-  const ready = Boolean(data) && blocking === 0;
+  const ready = Boolean(data) && blocking === 0 && !endProblem;
   const payRows = masters.isFetchedAfterMount ? masters.data : undefined;
   const rows = payRows?.filter((master) => !master.settled) ?? [];
   const figures = data?.figures;
@@ -387,9 +460,12 @@ function EndDialog({
     setError(null);
 
     try {
-      setEnded(await endSeason.mutateAsync({ id: season.id, payAtCut }));
+      setEnded(await endSeason.mutateAsync({ id: season.id, payAtCut, endDate }));
     } catch (caught) {
-      setError(apiErrors(caught).message);
+      const { fields, message } = apiErrors(caught);
+
+      setEndError(fields.endDate);
+      setError(fields.endDate ? null : message);
     }
   };
 
@@ -413,7 +489,7 @@ function EndDialog({
     inHand &&
       inHand.inGodown > 0 && { value: n(inHand.inGodown), label: "pieces in the godown", href: "/godown" },
     figures &&
-      figures.fabricLeft > 0 && { value: n(figures.fabricLeft), label: "fabric in store", href: "/fabric/ledger" },
+      hasFabric(figures, "left") && { value: fabricText(figures, "left"), label: "fabric in store", href: "/fabric/ledger" },
     inHand &&
       inHand.pendingBills > 0 && {
         value: n(inHand.pendingBills),
@@ -474,9 +550,30 @@ function EndDialog({
         <DialogHeader className="gap-1.5 border-b px-5 pt-5 pb-4 sm:px-6">
           <DialogTitle className="pr-10 text-lg font-semibold">End {season.name}</DialogTitle>
           <DialogDescription>
-            The season ends today, {formatDate(today)}, after {plural(season.days, "day")}. Its records will be locked
-            and can only be read.
+            Its records up to the end day will be locked and can only be read. Ending ahead of time also locks the days
+            until then.
           </DialogDescription>
+          <div className="mt-2 flex flex-wrap items-end gap-x-4 gap-y-2">
+            <Field id="end-date" label="Ends on" error={endError ?? (data ? endProblem : undefined)} className="w-52">
+              <DateField
+                {...fieldProps("end-date", endError ?? (data ? endProblem : undefined))}
+                min={earliestEnd}
+                value={endDate}
+                disabled={!data}
+                onChange={(value) => {
+                  setChosenEnd(value);
+                  setEndError(undefined);
+                }}
+              />
+            </Field>
+            {endDays ? (
+              <p className="pb-2 text-[13px] text-muted-foreground">
+                {formatDate(season.startDate)} → {formatDate(endDate)} ·{" "}
+                <span className="font-semibold text-foreground">{plural(endDays, "day")}</span>
+                {endDate > todayISO() ? " · ends ahead of today" : endDate < todayISO() ? " · ended earlier" : ""}
+              </p>
+            ) : null}
+          </div>
           <div className="mt-2">
             <Steps
               steps={[
@@ -592,7 +689,7 @@ function EndDialog({
                 <StepHeading
                   step={3}
                   title="Cutting masters' pay to be settled"
-                  aside={data.cuttingPay.length > 0 ? `One earning entry per master, dated ${formatDate(today)}` : null}
+                  aside={data.cuttingPay.length > 0 && endDate ? `One earning entry per master, dated ${formatDate(endDate)}` : null}
                 />
                 {data.cuttingPay.length === 0 ? (
                   <p className="rounded-lg border border-dashed px-4 py-4 text-center text-muted-foreground">
@@ -712,12 +809,12 @@ function EndDialog({
                 />
                 <Metrics
                   items={[
-                    { label: "Cut", value: n(figures.cut), hint: `${n(figures.fabricUsed)} fabric used` },
+                    { label: "Cut", value: n(figures.cut), hint: `${fabricText(figures, "used")} fabric used` },
                     { label: "Stitched", value: n(figures.stitched), hint: `of ${n(figures.cut)} cut` },
                     { label: "Packed", value: n(figures.packed), hint: `${n(figures.dispatched)} dispatched` },
                     figures.cost !== null
                       ? { label: "Cost booked", value: wholeMoney(figures.cost) }
-                      : { label: "Fabric bought", value: n(figures.fabricBought) },
+                      : { label: "Fabric bought", value: fabricText(figures, "bought") },
                   ]}
                 />
                 <p className="text-muted-foreground">
@@ -913,8 +1010,15 @@ function CurrentSeason({
               {season.name}
             </h2>
             <p className="mt-1 text-[13px] text-muted-foreground">
-              Started {formatDate(season.startDate)} ·{" "}
-              <span className="font-semibold text-foreground">{plural(season.days, "day")}</span> running
+              {season.startDate > todayISO() ? (
+                // A future start: nothing can be dated before it until that day.
+                <>Starts {formatDate(season.startDate)} · not running yet</>
+              ) : (
+                <>
+                  Started {formatDate(season.startDate)} ·{" "}
+                  <span className="font-semibold text-foreground">{plural(season.days, "day")}</span> running
+                </>
+              )}
               {season.notes ? ` · ${season.notes}` : ""}
             </p>
           </div>
@@ -942,8 +1046,8 @@ function CurrentSeason({
             items={[
               {
                 label: "Fabric in store",
-                value: n(figures.fabricLeft),
-                hint: `${n(figures.fabricBought)} bought · ${n(figures.fabricUsed)} used`,
+                value: fabricText(figures, "left"),
+                hint: `${fabricText(figures, "bought")} bought · ${fabricText(figures, "used")} used`,
               },
               {
                 label: "Pieces in godown",
@@ -1099,7 +1203,8 @@ export function SeasonsPage() {
   const years = Object.entries(
     Object.groupBy(
       past.filter((season) => !term || season.name.toLowerCase().includes(term)),
-      (season) => season.startDate.slice(0, 4),
+      // The year in the user's calendar (BS seasons group by BS year).
+      (season) => yearKey(season.startDate),
     ),
   ).sort(([a], [b]) => b.localeCompare(a));
 
@@ -1217,7 +1322,14 @@ export function SeasonsPage() {
         )}
 
         {dialog === "start" && data && canManage ? <StartDialog data={data} onOpenChange={close} /> : null}
-        {dialog === "edit" && current ? <EditDialog season={current} onOpenChange={close} /> : null}
+        {dialog === "edit" && current ? (
+          <EditDialog
+            season={current}
+            earliest={data?.next.earliestStart ?? null}
+            lastName={data?.next.lastName ?? null}
+            onOpenChange={close}
+          />
+        ) : null}
         {dialog === "end" && ending ? (
           <EndDialog
             season={ending}

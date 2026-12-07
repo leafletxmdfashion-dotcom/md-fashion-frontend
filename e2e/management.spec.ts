@@ -282,10 +282,11 @@ test("an owner reads a lot's cost sheet, adds a cost, runs reports and sets lot 
   await expect(page.getByText("MG-1 reopened. Its cost per piece is provisional again.")).toBeVisible();
   await expect(page.getByText("Provisional until completed")).toBeVisible();
 
-  // 2 · Reports: catalog → lot-wise production for this lot → CSV.
+  // 2 · Reports: production area → lot-wise production for this lot → CSV.
   await page.goto("/reports");
-  await page.getByRole("button", { name: /Lot-wise production/ }).click();
-  await expect(page.getByRole("heading", { name: "Lot-wise production" })).toBeVisible();
+  await page.getByRole("link", { name: /Open Production reports/ }).click();
+  await page.getByRole("link", { name: "Open print and CSV options for Lot-wise production" }).click();
+  await expect(page.getByRole("heading", { name: "Lot-wise production", level: 1 })).toBeVisible();
   await page.getByRole("combobox", { name: "Lot" }).click();
   await page.getByRole("option", { name: /MG-1/ }).click();
 
@@ -302,8 +303,8 @@ test("an owner reads a lot's cost sheet, adds a cost, runs reports and sets lot 
   ]);
 
   expect(download.suggestedFilename()).toMatch(/lot-production.*\.csv$/);
-  await page.getByRole("button", { name: "All reports" }).click();
-  await expect(page.getByRole("button", { name: /Approvals history/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Back to reports area" }).click();
+  await expect(page.getByText(/Approvals history/)).toHaveCount(0);
 
   // 3 · Settings: a new lot pattern is suggested in the cutting form.
   await page.goto("/settings?tab=production");

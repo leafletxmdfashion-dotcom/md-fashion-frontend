@@ -6,6 +6,7 @@ import { Controller, type UseFormReturn } from "react-hook-form";
 
 import { Field, fieldProps } from "@/components/form/field";
 import { SuggestInput } from "@/components/form/suggest-input";
+import { DateField } from "@/components/ui/date-field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
@@ -239,11 +240,20 @@ export function StepDetails({
         </Field>
 
         <Field id="cutting-date" label="Cutting date" error={errorAt("cuttingDate")}>
-          <Input
-            {...fieldProps("cutting-date", errorAt("cuttingDate"))}
-            type="date"
-            max={todayISO()}
-            {...form.register("cuttingDate")}
+          <Controller
+            control={form.control}
+            name="cuttingDate"
+            render={({ field }) => (
+              <DateField
+                {...fieldProps("cutting-date", errorAt("cuttingDate"))}
+                max={todayISO()}
+                name={field.name}
+                ref={field.ref}
+                value={field.value ?? ""}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+              />
+            )}
           />
         </Field>
         <Field

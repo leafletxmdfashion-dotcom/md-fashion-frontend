@@ -8,6 +8,7 @@ import type * as React from "react";
 import { AlertsBell } from "@/components/alerts-bell";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { navigation } from "@/config/navigation";
+import { CalendarToggle } from "@/features/auth/components/calendar-choice";
 import { SeasonBanner, SeasonSwitcher } from "@/features/seasons/season-switcher";
 
 /** Section for the breadcrumb, from the sidebar config (longest matching href wins). */
@@ -53,6 +54,7 @@ function Topbar({ title }: { title: string }) {
         </ol>
       </nav>
       <div className="ml-auto flex items-center gap-2">
+        <CalendarToggle />
         <SeasonSwitcher />
         <AlertsBell />
       </div>

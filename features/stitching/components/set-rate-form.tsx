@@ -3,6 +3,7 @@
 import { Loader2 } from "lucide-react";
 import { useState } from "react";
 
+import { factoryDay } from "@/lib/dates";
 import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
 import { Button } from "@/components/ui/button";
@@ -148,7 +149,7 @@ export function RateHistory({ changes }: { changes: RateChange[] }) {
             )}
             <span className="text-muted-foreground">
               {" "}
-              · {formatDate(change.at.slice(0, 10))} · {change.by}
+              · {formatDate(factoryDay(change.at))} · {change.by}
               {change.reason ? ` · ${change.reason}` : ""}
             </span>
           </span>

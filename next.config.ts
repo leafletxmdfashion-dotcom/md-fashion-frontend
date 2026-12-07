@@ -21,6 +21,8 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // Self-contained server bundle for the Docker image (server.js + traced node_modules).
+  output: "standalone",
   // E2E runs its own server beside `npm run dev`; a separate build folder keeps their locks apart.
   distDir: process.env.NEXT_DIST_DIR ?? ".next",
   cacheComponents: true,

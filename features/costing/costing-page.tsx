@@ -349,7 +349,7 @@ export function CostingPage() {
               description="Cost posted each month over the last 12 months, for the lots below."
               className="xl:col-span-3"
             >
-              {data ? <MonthlyCostChart trend={data.trend} /> : <Skeleton className="h-[19rem]" />}
+              {data ? <MonthlyCostChart trend={data.trend} calendar={data.calendar} /> : <Skeleton className="h-[19rem]" />}
             </Panel>
             <Panel
               title="Where the money goes"

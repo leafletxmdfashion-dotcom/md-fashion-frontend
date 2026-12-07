@@ -54,6 +54,8 @@ export interface CurrentUser {
   mustChangePassword: boolean;
   /** The staff / karigar record this login belongs to; only these logins have a "My ledger". */
   karigarId: string | null;
+  /** The calendar this user sees and enters dates in; the API always speaks AD. */
+  calendar: "AD" | "BS";
   /** When the server stops accepting this session: at `expiresAt`, or after this many idle minutes. */
   session: { expiresAt: string; idleTimeoutMinutes: number };
 }

@@ -29,13 +29,14 @@ import { SearchInput } from "@/components/search-input";
 import { StatCard, StatCardSkeleton } from "@/components/stat-card";
 import { EmptyState, ErrorState } from "@/components/states";
 import { StatusChip, type StatusTone } from "@/components/status-chip";
+import { DateField } from "@/components/ui/date-field";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { RequirePermission } from "@/features/auth/components/require-permission";
-import { todayISO } from "@/features/fabric/lib/format";
+import { addDays } from "@/lib/calendar";
+import { factoryDay, formatDate, formatDateTime, formatTime, todayISO } from "@/lib/dates";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { api, ApiError, unwrap, type ApiSuccess } from "@/lib/api-client";
 import { downloadServerCsv } from "@/lib/csv";
@@ -136,18 +137,11 @@ type FilterKey = (typeof KEYS)[number];
 
 /** The factory day `days - 1` days before today, so "last 1 day" is today. */
 function daysAgo(days: number): string {
-  const date = new Date(`${todayISO()}T00:00:00`);
-
-  date.setDate(date.getDate() - days + 1);
-
-  return [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, "0"),
-    String(date.getDate()).padStart(2, "0"),
-  ].join("-");
+  return addDays(todayISO(), 1 - days);
 }
 
-const timeFormat = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "medium" });
+/** When it happened, at the factory, in the user's calendar. */
+const fullTime = (at: string) => formatDateTime(at, { seconds: true });
 
 function relative(at: string): string {
   const seconds = Math.round((Date.now() - new Date(at).getTime()) / 1000);
@@ -164,7 +158,7 @@ function relative(at: string): string {
 
   const days = Math.round(hours / 24);
 
-  return days < 7 ? `${days} d ago` : new Date(at).toLocaleDateString("en-IN", { dateStyle: "medium" });
+  return days < 7 ? `${days} d ago` : formatDate(factoryDay(at));
 }
 
 const initials = (name: string) =>
@@ -299,7 +293,7 @@ function EventSheet({
               </div>
               <SheetTitle>{event.label}</SheetTitle>
               <SheetDescription>
-                {timeFormat.format(new Date(event.at))} · {relative(event.at)}
+                {fullTime(event.at)} · {relative(event.at)}
               </SheetDescription>
             </SheetHeader>
 
@@ -614,22 +608,20 @@ export function AuditPage() {
               />
               {range.value === "custom" ? (
                 <>
-                  <Input
-                    type="date"
+                  <DateField
                     aria-label="From"
                     className="w-38 bg-card"
                     value={filters.from}
                     max={filters.to || todayISO()}
-                    onChange={(event) => setFilters({ from: event.target.value })}
+                    onChange={(value) => setFilters({ from: value })}
                   />
-                  <Input
-                    type="date"
+                  <DateField
                     aria-label="To"
                     className="w-38 bg-card"
                     value={filters.to}
                     min={filters.from}
                     max={todayISO()}
-                    onChange={(event) => setFilters({ to: event.target.value })}
+                    onChange={(value) => setFilters({ to: value })}
                   />
                 </>
               ) : null}
@@ -772,10 +764,10 @@ export function AuditPage() {
                             onClick={() => setFilters({ event: event.id })}
                             onKeyDown={(key) => (key.key === "Enter" ? setFilters({ event: event.id }) : undefined)}
                           >
-                            <td className="px-4 py-2.5 whitespace-nowrap" title={timeFormat.format(new Date(event.at))}>
+                            <td className="px-4 py-2.5 whitespace-nowrap" title={fullTime(event.at)}>
                               <p className="font-medium">{relative(event.at)}</p>
                               <p className="text-xs text-muted-foreground tabular-nums">
-                                {new Date(event.at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
+                                {formatTime(event.at)}
                               </p>
                             </td>
                             <td className="px-4 py-2.5">

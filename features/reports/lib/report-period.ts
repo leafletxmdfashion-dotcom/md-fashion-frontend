@@ -1,4 +1,5 @@
-import { formatDate, todayISO } from "@/features/fabric/lib/format";
+import { addDays } from "@/lib/calendar";
+import { formatDate, monthAt, todayISO, yearAt } from "@/lib/dates";
 
 export const REPORT_PERIODS = [
   { value: "30", label: "30 days" },
@@ -11,9 +12,9 @@ export const REPORT_PERIODS = [
 
 export type ReportPeriod = (typeof REPORT_PERIODS)[number]["value"];
 
-const DAY = 86_400_000;
-const shift = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
-const monthStart = (date: string) => `${date.slice(0, 8)}01`;
+const shift = addDays;
+// Months and years are the user's calendar (BS months start mid-AD-month).
+const monthStart = (date: string) => monthAt(date).from;
 
 export function rangeForPeriod(
   period: ReportPeriod,
@@ -28,7 +29,7 @@ export function rangeForPeriod(
     case "month":
       return { from: monthStart(today), to: today };
     case "year":
-      return { from: `${today.slice(0, 4)}-01-01`, to: today };
+      return { from: yearAt(today).from, to: today };
     case "season":
       if (seasonRange) {
         const latestStart = shift(seasonRange.to, -365);

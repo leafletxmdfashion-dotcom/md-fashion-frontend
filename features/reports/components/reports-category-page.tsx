@@ -7,8 +7,8 @@ import { useMemo, useState } from "react";
 
 import { EmptyState, ErrorState } from "@/components/states";
 import { SearchInput } from "@/components/search-input";
+import { DateField } from "@/components/ui/date-field";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -220,9 +220,9 @@ export function ReportsCategoryPage({ category, allReports }: { category: Report
             />
             {period === "custom" ? (
               <span className="flex flex-wrap items-center gap-1.5">
-                <Input type="date" aria-label="From" className="h-9 w-36 bg-card" value={range.from} max={range.to} onChange={(event) => event.target.value && setFilters({ from: event.target.value })} />
+                <DateField aria-label="From" className="h-9 w-36 bg-card" value={range.from} max={range.to} onChange={(value) => value && setFilters({ from: value })} />
                 <span className="text-[13px] text-muted-foreground">to</span>
-                <Input type="date" aria-label="To" className="h-9 w-36 bg-card" value={range.to} min={range.from} max={todayISO()} onChange={(event) => event.target.value && setFilters({ to: event.target.value })} />
+                <DateField aria-label="To" className="h-9 w-36 bg-card" value={range.to} min={range.from} max={todayISO()} onChange={(value) => value && setFilters({ to: value })} />
               </span>
             ) : null}
           </>

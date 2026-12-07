@@ -16,12 +16,15 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { monthAt } from "@/lib/dates";
+import { factoryDay } from "@/lib/dates";
 import { DataTable, useDataTableState, type DataColumn } from "@/components/data-table/data-table";
 import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
 import { Page } from "@/components/page-header";
 import { StatCard, StatCardSkeleton } from "@/components/stat-card";
 import { StatusChip } from "@/components/status-chip";
+import { DateField } from "@/components/ui/date-field";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -78,7 +81,8 @@ const STATUS = {
 
 const count = (text: string | undefined) => (text?.trim() ? Number(text) : 0);
 
-const monthStart = () => `${todayISO().slice(0, 8)}01`;
+/** The first day of this month in the user's calendar. */
+const monthStart = () => monthAt().from;
 
 function PackDialog({ defaultLotId, onOpenChange }: { defaultLotId: string; onOpenChange: (open: boolean) => void }) {
   const { data: user } = useCurrentUser();
@@ -263,12 +267,11 @@ function PackDialog({ defaultLotId, onOpenChange }: { defaultLotId: string; onOp
               </InputGroup>
             </Field>
             <Field id="pack-date" label="Date">
-              <Input
+              <DateField
                 id="pack-date"
-                type="date"
                 max={todayISO()}
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
+                onChange={(value) => setDate(value)}
               />
             </Field>
           </div>
@@ -518,7 +521,7 @@ function EntryDialog({
             <p className="text-xs text-muted-foreground">
               Recorded by {data.createdBy}
               {data.reversal
-                ? ` · reversed ${formatDate(data.reversal.at.slice(0, 10))} by ${data.reversal.by}: ${data.reversal.reason}`
+                ? ` · reversed ${formatDate(factoryDay(data.reversal.at))} by ${data.reversal.by}: ${data.reversal.reason}`
                 : ""}
             </p>
             {canReverse && data.status === "POSTED" && reversing ? (
@@ -1118,22 +1121,20 @@ function StaffTable({ showMoney }: { showMoney: boolean }) {
           </Select>}
           {!archive && period === "custom" ? (
             <>
-              <Input
-                type="date"
+              <DateField
                 aria-label="From"
                 className="w-38"
                 value={range.from}
                 max={range.to || todayISO()}
-                onChange={(event) => table.setFilters({ from: event.target.value })}
+                onChange={(value) => table.setFilters({ from: value })}
               />
-              <Input
-                type="date"
+              <DateField
                 aria-label="To"
                 className="w-38"
                 value={range.to}
                 min={range.from}
                 max={todayISO()}
-                onChange={(event) => table.setFilters({ to: event.target.value })}
+                onChange={(value) => table.setFilters({ to: value })}
               />
             </>
           ) : null}

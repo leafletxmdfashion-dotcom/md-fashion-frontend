@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { factoryDay } from "@/lib/dates";
 import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
 import { SearchInput } from "@/components/search-input";
@@ -370,7 +371,7 @@ function AccessSheet({
                   {data.overrides.map((row) => (
                     <p key={row.permission}>
                       <span className="font-mono">{row.permission}</span> {row.effect === "ALLOW" ? "added" : "removed"}{" "}
-                      by {row.createdBy ?? "someone"} on {formatDate(row.createdAt.slice(0, 10))}
+                      by {row.createdBy ?? "someone"} on {formatDate(factoryDay(row.createdAt))}
                       {row.reason ? `: ${row.reason}` : ""}
                     </p>
                   ))}
@@ -571,7 +572,7 @@ export function PeopleAccess({ catalog }: { catalog: PermissionGroup[] }) {
                       <StatusChip tone={STATUS_TONE[row.status]}>{row.status.toLowerCase()}</StatusChip>
                     </td>
                     <td className="hidden px-4 py-2.5 text-muted-foreground lg:table-cell">
-                      {row.lastLoginAt ? formatDate(row.lastLoginAt.slice(0, 10)) : "Never"}
+                      {row.lastLoginAt ? formatDate(factoryDay(row.lastLoginAt)) : "Never"}
                     </td>
                     <td className="px-4 py-2.5 text-right">
                       <Button

@@ -99,6 +99,8 @@ export interface CostOverview {
   groups: CostGroup[];
   statuses: Record<LotStatus, number>;
   trend: { month: string; groups: Record<CostGroupKey, string>; total: string }[];
+  /** The calendar the trend months are in: the user's, as the server grouped them. */
+  calendar: "AD" | "BS";
 }
 
 const keys = {

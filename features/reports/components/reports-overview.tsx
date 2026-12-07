@@ -16,8 +16,8 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 
 import { SearchInput } from "@/components/search-input";
 import { EmptyState, ErrorState } from "@/components/states";
+import { DateField } from "@/components/ui/date-field";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FlowChart, Kpi } from "@/features/dashboard/components/dashboard-overview";
@@ -260,9 +260,9 @@ export function ReportsOverview({ reports }: { reports: ReportMeta[] }) {
         />
         {preset === "custom" ? (
           <span className="flex items-center gap-1.5">
-            <Input type="date" aria-label="From" className="h-9 w-36 bg-card" value={range.from} max={range.to} onChange={(event) => event.target.value && setFilters({ from: event.target.value })} />
+            <DateField aria-label="From" className="h-9 w-36 bg-card" value={range.from} max={range.to} onChange={(value) => value && setFilters({ from: value })} />
             <span className="text-muted-foreground">to</span>
-            <Input type="date" aria-label="To" className="h-9 w-36 bg-card" value={range.to} min={range.from} max={todayISO()} onChange={(event) => event.target.value && setFilters({ to: event.target.value })} />
+            <DateField aria-label="To" className="h-9 w-36 bg-card" value={range.to} min={range.from} max={todayISO()} onChange={(value) => value && setFilters({ to: value })} />
           </span>
         ) : null}
         <p className="ml-auto flex items-center gap-2 text-xs text-muted-foreground tabular-nums" aria-live="polite">

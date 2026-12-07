@@ -27,6 +27,7 @@ import { SearchInput } from "@/components/search-input";
 import { StatCard, StatCardSkeleton } from "@/components/stat-card";
 import { EmptyState, ErrorState } from "@/components/states";
 import { StatusChip } from "@/components/status-chip";
+import { DateField } from "@/components/ui/date-field";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -158,12 +159,11 @@ function AddCostDialog({ lot, onOpenChange }: { lot: LotCostSummary; onOpenChang
               </InputGroup>
             </Field>
             <Field id="cost-date" label="Date" error={errors.entryDate}>
-              <Input
+              <DateField
                 id="cost-date"
-                type="date"
                 max={todayISO()}
                 value={date}
-                onChange={(event) => setDate(event.target.value)}
+                onChange={(value) => setDate(value)}
               />
             </Field>
           </div>

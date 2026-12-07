@@ -4,6 +4,7 @@ import { Building2, Check, Factory, Loader2, Pencil, Wallet, X } from "lucide-re
 import { useDeferredValue, useState } from "react";
 import { toast } from "sonner";
 
+import { factoryDay } from "@/lib/dates";
 import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
 import { Page } from "@/components/page-header";
@@ -28,7 +29,7 @@ import { cn } from "@/lib/utils";
 
 import { useNextLotNumber, useSaveSettings, useSettings, type Settings, type SettingsInput } from "./settings.api";
 
-const PATTERNS = ["LOT-{seq}", "L-{seq}", "L-{year}-{seq}", "LOT{seq}"];
+const PATTERNS = ["LOT-{seq}", "L-{seq}", "L-{bsYear}-{seq}", "L-{year}-{seq}", "LOT{seq}"];
 
 type Tab = "company" | "production" | "money";
 
@@ -71,7 +72,7 @@ function patternError(pattern: string): string | undefined {
 
   if (!pattern.includes("{seq}")) return "Include {seq}, the running number.";
 
-  if (/\{(?!seq\}|year\})/.test(pattern)) return "Only {seq} and {year} can be used.";
+  if (/\{(?!seq\}|year\}|bsYear\})/.test(pattern)) return "Only {seq}, {year} and {bsYear} can be used.";
 
   return undefined;
 }
@@ -376,7 +377,7 @@ function SettingsForm({ settings, canMoney }: { settings: Settings; canMoney: bo
                     id="lot-pattern"
                     label="Pattern"
                     error={errors.lotNumberPattern ?? patternProblem}
-                    description="{seq} is the running number, {year} the current year."
+                    description="{seq} is the running number, {bsYear} the Nepali (BS) year, {year} the English (AD) year."
                   >
                     <Input
                       {...fieldProps("lot-pattern", errors.lotNumberPattern ?? patternProblem)}
@@ -449,7 +450,7 @@ function SettingsForm({ settings, canMoney }: { settings: Settings; canMoney: bo
             {dirty
               ? `Unsaved changes in ${[...changedTabs].map((value) => tabs.find((item) => item.value === value)?.label).join(", ")}.`
               : settings.updatedBy
-                ? `Last changed by ${settings.updatedBy} on ${formatDate(settings.updatedAt.slice(0, 10))}.`
+                ? `Last changed by ${settings.updatedBy} on ${formatDate(factoryDay(settings.updatedAt))}.`
                 : "No changes yet."}
           </p>
           <div className="flex gap-2">

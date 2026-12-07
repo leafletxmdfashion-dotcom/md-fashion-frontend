@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
 
+import { formatQty } from "@/features/fabric/lib/format";
 import { cn } from "@/lib/utils";
+
+import type { SeasonFigures } from "./seasons.api";
 
 // Small building blocks shared by the Seasons and Cutting pay pages, so both read as one system:
 // rounded status pills, soft metric tiles, and numbered section headings.
@@ -239,3 +242,19 @@ export const initials = (name: string) =>
     .slice(0, 2)
     .map((part) => part[0]!.toUpperCase())
     .join("");
+
+const LEGACY = { bought: "fabricBought", used: "fabricUsed", left: "fabricLeft" } as const;
+
+/** Fabric bought, used or left, unit by unit ("200 m · 90 kg"); "0" when there is none. */
+export function fabricText(figures: SeasonFigures, key: "bought" | "used" | "left"): string {
+  // Seasons closed before fabric was kept per unit only have the one total.
+  if (!figures.fabric) return figures[LEGACY[key]].toLocaleString("en-IN", { maximumFractionDigits: 2 });
+
+  const parts = figures.fabric.filter((line) => line[key] !== 0).map((line) => formatQty(line[key], line.unit));
+
+  return parts.length > 0 ? parts.join(" · ") : "0";
+}
+
+/** Whether there is any fabric of that kind (bought, used, left). */
+export const hasFabric = (figures: SeasonFigures, key: "bought" | "used" | "left") =>
+  figures.fabric ? figures.fabric.some((line) => line[key] > 0) : figures[LEGACY[key]] > 0;

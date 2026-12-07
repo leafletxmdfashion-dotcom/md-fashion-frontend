@@ -9,6 +9,7 @@ import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
 import { SuggestInput } from "@/components/form/suggest-input";
 import { StatusChip } from "@/components/status-chip";
+import { DateField } from "@/components/ui/date-field";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -447,12 +448,11 @@ export function ImportDialog({
               />
             </Field>
             <Field id="import-date" label="Date">
-              <Input
+              <DateField
                 id="import-date"
-                type="date"
                 max={todayISO()}
                 value={date}
-                onChange={(event) => setDate(event.target.value)}
+                onChange={(value) => setDate(value)}
               />
             </Field>
           </div>

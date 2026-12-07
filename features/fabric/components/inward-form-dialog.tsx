@@ -10,6 +10,7 @@ import { z } from "zod";
 import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
 import { SuggestInput } from "@/components/form/suggest-input";
+import { DateField } from "@/components/ui/date-field";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
@@ -260,11 +261,20 @@ export function InwardFormDialog({
 
           <div className="grid gap-4 sm:grid-cols-4">
             <Field id="inward-date" label="Date" error={errors.inwardDate?.message}>
-              <Input
-                {...fieldProps("inward-date", errors.inwardDate?.message)}
-                type="date"
-                max={todayISO()}
-                {...form.register("inwardDate")}
+              <Controller
+                control={form.control}
+                name="inwardDate"
+                render={({ field }) => (
+                  <DateField
+                    {...fieldProps("inward-date", errors.inwardDate?.message)}
+                    max={todayISO()}
+                    name={field.name}
+                    ref={field.ref}
+                    value={field.value ?? ""}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                  />
+                )}
               />
             </Field>
             <Field id="inward-quantity" label="Quantity" error={errors.quantity?.message}>

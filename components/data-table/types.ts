@@ -1,3 +1,4 @@
+import { formatDate } from "@/lib/dates";
 import type { ColumnShape } from "@/components/states";
 
 export type ColumnFilter =
@@ -53,7 +54,10 @@ export function describeFilter(column: DataColumn<never>, values: Record<string,
     if (picked.length === 0) return null;
     return picked.map((value) => filter.options.find((option) => option.value === value)?.label ?? value).join(", ");
   }
-  const [low, high] = filterKeys(column).map((key) => values[key]);
+  // Dates are shown in the user's calendar; the filter values stay AD.
+  const [low, high] = filterKeys(column).map((key) =>
+    filter.type === "date" && values[key] ? formatDate(values[key]) : values[key],
+  );
   const unit = filter.type === "number" && filter.unit ? ` ${filter.unit}` : "";
   if (low && high) return `${low} – ${high}${unit}`;
   if (low) return `${filter.type === "date" ? "from" : "≥"} ${low}${unit}`;

@@ -33,6 +33,9 @@ export interface SeasonView {
 
 const SeasonContext = createContext<SeasonView | null>(null);
 
+/** An open season that starts in the future runs "to" its start, never before it. */
+const latest = (a: string, b: string) => (a > b ? a : b);
+
 /** "Summer 2082" → "summer-2082": the season as it appears in links. */
 export const seasonSlug = (season: Pick<Season, "name">) =>
   season.name
@@ -99,7 +102,7 @@ export function SeasonProvider({ children }: { children: React.ReactNode }) {
     season,
     all,
     archive: season?.status === "CLOSED",
-    range: season ? { from: season.startDate, to: season.endDate ?? todayISO() } : null,
+    range: season ? { from: season.startDate, to: season.endDate ?? latest(season.startDate, todayISO()) } : null,
     choose,
   };
 

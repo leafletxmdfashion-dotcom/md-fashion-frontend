@@ -4,6 +4,7 @@ import { BadgeIndianRupee, Loader2, PackageCheck, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { factoryDay } from "@/lib/dates";
 import { DetailList, DetailRow, DetailSection, DetailStats } from "@/components/detail-list";
 import { Field } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
@@ -328,7 +329,7 @@ export function IssueSheet({
                   {issue.reversal ? (
                     <DetailRow label="Reversed">
                       <span className="text-destructive">
-                        by {issue.reversal.by ?? "someone"} on {formatDate(issue.reversal.at.slice(0, 10))}:{" "}
+                        by {issue.reversal.by ?? "someone"} on {formatDate(factoryDay(issue.reversal.at))}:{" "}
                         {issue.reversal.reason}
                       </span>
                     </DetailRow>

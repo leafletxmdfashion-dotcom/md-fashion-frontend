@@ -20,6 +20,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { factoryDay } from "@/lib/dates";
 import { DataTable, useDataTableState, type DataColumn } from "@/components/data-table/data-table";
 import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
@@ -27,6 +28,7 @@ import { SuggestInput } from "@/components/form/suggest-input";
 import { Page } from "@/components/page-header";
 import { StatCard, StatCardSkeleton } from "@/components/stat-card";
 import { StatusChip } from "@/components/status-chip";
+import { DateField } from "@/components/ui/date-field";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -203,12 +205,11 @@ export function DispatchDialog({
               />
             </Field>
             <Field id="dispatch-date" label="Date">
-              <Input
+              <DateField
                 id="dispatch-date"
-                type="date"
                 max={todayISO()}
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
+                onChange={(value) => setDate(value)}
               />
             </Field>
           </div>
@@ -475,12 +476,11 @@ export function AdjustDialog({
               />
             </Field>
             <Field id="adjust-date" label="Date">
-              <Input
+              <DateField
                 id="adjust-date"
-                type="date"
                 max={todayISO()}
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
+                onChange={(value) => setDate(value)}
               />
             </Field>
           </div>
@@ -574,7 +574,7 @@ function DispatchDetail({
             <p className="text-xs text-muted-foreground">
               Recorded by {data.createdBy}
               {data.reversal
-                ? ` · reversed ${formatDate(data.reversal.at.slice(0, 10))} by ${data.reversal.by}: ${data.reversal.reason}`
+                ? ` · reversed ${formatDate(factoryDay(data.reversal.at))} by ${data.reversal.by}: ${data.reversal.reason}`
                 : ""}
             </p>
             {reversing ? (
@@ -730,7 +730,7 @@ function stockColumns(showMoney: boolean, archive: boolean): DataColumn<StockIte
       skeleton: { width: "w-20" },
       cell: (item) => (
         <span className="whitespace-nowrap text-muted-foreground">
-          {item.lastMovementAt ? formatDate(item.lastMovementAt.slice(0, 10)) : "—"}
+          {item.lastMovementAt ? formatDate(factoryDay(item.lastMovementAt)) : "—"}
         </span>
       ),
     },

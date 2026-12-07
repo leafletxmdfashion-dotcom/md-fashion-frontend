@@ -23,11 +23,13 @@ import Link from "next/link";
 import { useState } from "react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
+import { monthAt, yearAt } from "@/lib/dates";
+import { formatShortDate } from "@/lib/dates";
 import { Page } from "@/components/page-header";
 import { EmptyState, ErrorState } from "@/components/states";
 import { StatusChip } from "@/components/status-chip";
+import { DateField } from "@/components/ui/date-field";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
@@ -103,9 +105,10 @@ function rangeOf(
     case "90":
       return { from: shift(today, -89), to: today };
     case "month":
-      return { from: `${today.slice(0, 8)}01`, to: today };
+      // This month and year in the user's calendar (a BS month starts mid-AD-month).
+      return { from: monthAt(today).from, to: today };
     case "year":
-      return { from: `${today.slice(0, 5)}01-01`, to: today };
+      return { from: yearAt(today).from, to: today };
     case "custom":
       return from && to && from <= to ? { from, to } : { from: shift(today, -29), to: today };
     default:
@@ -113,8 +116,8 @@ function rangeOf(
   }
 }
 
-const dayLabel = (date: string) =>
-  new Date(`${date}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+/** "7 Dec" / "21 Mangsir": a day on the charts, in the user's calendar. */
+const dayLabel = (date: string) => formatShortDate(date);
 
 // ---------- small building blocks ----------
 
@@ -204,7 +207,8 @@ function Sparkline({ data, flow }: { data: { date: string; value: number }[]; fl
   );
 }
 
-export function Kpi({ data, flow }: { data: NonNullable<Dashboard["flow"]>; flow: Flow }) {
+/** `compare` off (a season's own summary): no change against a period before it. */
+export function Kpi({ data, flow, compare = true }: { data: NonNullable<Dashboard["flow"]>; flow: Flow; compare?: boolean }) {
   const { label, icon: Icon, href, verb } = FLOW[flow];
 
   return (
@@ -221,7 +225,7 @@ export function Kpi({ data, flow }: { data: NonNullable<Dashboard["flow"]>; flow
       </span>
       <span className="flex items-baseline gap-2">
         <span className="text-2xl font-semibold tabular-nums">{n(data.totals[flow])}</span>
-        <Delta now={data.totals[flow]} before={data.previous[flow]} />
+        {compare ? <Delta now={data.totals[flow]} before={data.previous[flow]} /> : null}
       </span>
       <span className="text-xs text-muted-foreground">{verb}</span>
       <Sparkline data={data.series.map((point) => ({ date: point.date, value: point[flow] }))} flow={flow} />
@@ -264,10 +268,13 @@ export function FlowChart({
   data,
   bucket,
   visibleFlows = FLOWS,
+  className = "lg:col-span-2",
 }: {
   data: NonNullable<Dashboard["flow"]>;
   bucket: "day" | "week";
   visibleFlows?: Flow[];
+  /** Its share of a 3-column row: two thirds beside a side card by default. */
+  className?: string;
 }) {
   const [hidden, setHidden] = useState<Set<Flow>>(new Set());
   const [view, setView] = useState<"chart" | "table">("chart");
@@ -288,7 +295,7 @@ export function FlowChart({
     <Card
       title="Production flow"
       description={`Pieces per ${bucket}. Click a name to hide or show it.`}
-      className="lg:col-span-2"
+      className={className}
       action={
         <SegmentedControl
           aria-label="Show as"
@@ -739,7 +746,8 @@ function Activity({ rows }: { rows: NonNullable<Dashboard["recent"]> }) {
         <EmptyState icon={FileClock} title="No activity yet" />
       ) : (
         <ul className="grid gap-2.5">
-          {rows.map((row) => (
+          {/* ponytail: newest 6 keep the card level with its row; the audit log has the rest. */}
+          {rows.slice(0, 6).map((row) => (
             <li key={row.id} className="flex items-start justify-between gap-3 text-[13px]">
               <Link href={`/audit-log?range=all&event=${row.id}`} className="min-w-0 hover:underline">
                 <span className="flex items-center gap-1.5 font-medium">
@@ -864,6 +872,16 @@ function QuickActions({ onPurchase }: { onPurchase: () => void }) {
   );
 }
 
+/** Widens the last card to fill its row: 2 columns from md, 3 from xl. */
+function lastSpan(count: number) {
+  return cn(
+    count % 2 === 1 && "md:col-span-2",
+    count % 3 === 0 && count % 2 === 1 && "xl:col-span-1",
+    count % 3 === 1 && "xl:col-span-3",
+    count % 3 === 2 && "xl:col-span-2",
+  );
+}
+
 function DashboardSkeleton() {
   return (
     <div className="grid gap-4" aria-busy>
@@ -918,6 +936,55 @@ export function DashboardOverview() {
     });
   }
 
+  // Beside the flow chart: live queues today; for an ended season, its closing balances instead.
+  const money = data && (data.payments || data.fabric) ? <MoneyCard data={data} seasonClose={archived} /> : null;
+  const side = !data ? null : archived ? money : data.pipeline ? <Pipeline data={data.pipeline} /> : null;
+  const cards = !data
+    ? []
+    : [
+        { key: "attention", node: !archived ? <Attention data={data} /> : null },
+        {
+          key: "items",
+          node: data.items ? (
+            <Ranking
+              title="Items"
+              description="By item / design, every lot together"
+              tabs={[
+                {
+                  value: "packed",
+                  label: "Packed",
+                  rows: data.items.packed,
+                  href: (row) => `/godown/${row.id}`,
+                  empty: "Nothing packed in this period.",
+                },
+                ...(!archived
+                  ? [
+                      {
+                        value: "stock",
+                        label: "In godown",
+                        rows: data.items.inStock,
+                        href: (row) => `/godown/${row.id}`,
+                        empty: "The godown is empty.",
+                      } satisfies RankTab,
+                    ]
+                  : []),
+              ]}
+            />
+          ) : null,
+        },
+        {
+          key: "teams",
+          node:
+            teamTabs.length > 0 ? (
+              <Ranking title="Team output" description="Good pieces stitched and pieces packed" tabs={teamTabs} />
+            ) : null,
+        },
+        { key: "costs", node: data.costs ? <Costs rows={data.costs} /> : null },
+        // Shown beside the chart when it is the side card.
+        { key: "money", node: side === money ? null : money },
+        { key: "recent", node: data.recent && !archived ? <Activity rows={data.recent} /> : null },
+      ].filter((card) => card.node !== null);
+
   return (
     <Page
       title="Dashboard"
@@ -945,23 +1012,21 @@ export function DashboardOverview() {
           />
           {preset === "custom" ? (
             <span className="flex items-center gap-1.5">
-              <Input
-                type="date"
+              <DateField
                 aria-label="From"
                 className="h-9 w-38 bg-card"
                 value={range.from}
                 max={range.to}
-                onChange={(event) => setFilters({ from: event.target.value })}
+                onChange={(value) => setFilters({ from: value })}
               />
               <span className="text-muted-foreground">–</span>
-              <Input
-                type="date"
+              <DateField
                 aria-label="To"
                 className="h-9 w-38 bg-card"
                 value={range.to}
                 min={range.from}
                 max={todayISO()}
-                onChange={(event) => setFilters({ to: event.target.value })}
+                onChange={(value) => setFilters({ to: value })}
               />
             </span>
           ) : null}
@@ -990,45 +1055,33 @@ export function DashboardOverview() {
               </div>
             ) : null}
 
-            {data.flow || (data.pipeline && !archived) ? (
+            {data.flow || side ? (
               <div className="grid gap-4 lg:grid-cols-3">
-                {data.flow ? <FlowChart data={data.flow} bucket={data.range.bucket} /> : null}
-                {data.pipeline && !archived ? <Pipeline data={data.pipeline} /> : null}
+                {data.flow ? (
+                  <FlowChart
+                    data={data.flow}
+                    bucket={data.range.bucket}
+                    className={side ? "lg:col-span-2" : "lg:col-span-3"}
+                  />
+                ) : null}
+                {side ? <div className={cn("grid min-w-0", !data.flow && "lg:col-span-3")}>{side}</div> : null}
               </div>
             ) : null}
 
-            {/* Bento: the rest flows into balanced columns, each card at its own height, no gaps. */}
-            <div className="columns-1 gap-4 md:columns-2 xl:columns-3 [&>*]:mb-4 [&>*]:break-inside-avoid">
-              {!archived ? <Attention data={data} /> : null}
-              {data.items ? (
-                <Ranking
-                  title="Items"
-                  description="By item / design, every lot together"
-                  tabs={[
-                    {
-                      value: "packed",
-                      label: "Packed",
-                      rows: data.items.packed,
-                      href: (row) => `/godown/${row.id}`,
-                      empty: "Nothing packed in this period.",
-                    },
-                    ...(!archived ? [{
-                      value: "stock",
-                      label: "In godown",
-                      rows: data.items.inStock,
-                      href: (row) => `/godown/${row.id}`,
-                      empty: "The godown is empty.",
-                    } satisfies RankTab] : []),
-                  ]}
-                />
-              ) : null}
-              {teamTabs.length > 0 ? (
-                <Ranking title="Team output" description="Good pieces stitched and pieces packed" tabs={teamTabs} />
-              ) : null}
-              {data.costs ? <Costs rows={data.costs} /> : null}
-              <MoneyCard data={data} seasonClose={archived} />
-              {data.recent && !archived ? <Activity rows={data.recent} /> : null}
-            </div>
+            {/* The rest in an even grid: each row's cards share one height, and the last card
+                widens to close its row, so no column is left with a hole under it. */}
+            {cards.length > 0 ? (
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {cards.map((card, index) => (
+                  <div
+                    key={card.key}
+                    className={cn("grid min-w-0", index === cards.length - 1 && lastSpan(cards.length))}
+                  >
+                    {card.node}
+                  </div>
+                ))}
+              </div>
+            ) : null}
 
             {!data.flow && !data.fabric && !data.payments ? (
               <div className="rounded-lg border bg-card">

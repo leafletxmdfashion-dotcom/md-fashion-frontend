@@ -203,12 +203,19 @@ test("seasons: start, end and start again; a past season opens read-only and lis
   await card.getByRole("button", { name: "Season summary" }).click();
   await expect(page.getByRole("heading", { name: "Winter 2081", level: 1 })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Handed on to the next season" })).toBeVisible();
-  // Area by area, in the order work flows, each reachable from the section bar.
-  const sections = page.getByRole("navigation", { name: "Sections" });
-
-  await expect(sections.getByRole("link", { name: "Fabric ledger" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Godown" })).toBeVisible();
+  // Overview first; then one area at a time from the tab strip, in the order work flows.
   await expect(page.locator("#overview").getByText("Fabric in store")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Highlights" })).toBeVisible();
+
+  const areas = page.getByRole("tablist", { name: "Season detail" });
+
+  await expect(page.getByRole("region", { name: "Fabric ledger" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Godown" })).toBeHidden();
+  await areas.getByRole("tab", { name: "Packing & godown" }).click();
+  await expect(page).toHaveURL(/area=packing/);
+  await expect(page.getByRole("region", { name: "Godown" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Fabric ledger" })).toBeHidden();
+  await areas.getByRole("tab", { name: /^Lots/ }).click();
   await expect(page.getByText("No lot was worked this season.")).toBeVisible();
   // Summary tables page by 5 rows: no rows-per-page picker.
   await expect(page.getByRole("combobox", { name: "Rows per page" })).toHaveCount(0);
@@ -228,7 +235,7 @@ test("seasons: start, end and start again; a past season opens read-only and lis
     async () => ((await (await fetch("/api/v1/seasons")).json()) as { data: { current: { id: string } } }).data.current,
   );
 
-  await page.goto(`/seasons/${current.id}`);
+  await page.goto(`/seasons/${current.id}?area=carried`);
 
   const carried = page.getByRole("region", { name: "Carried in from Winter 2081" });
 

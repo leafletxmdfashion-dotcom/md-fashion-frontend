@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
+import type { Calendar } from "@/lib/calendar";
+import { formatMonth } from "@/lib/dates";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { moneyText } from "@/features/production/lib/format";
 import { cn } from "@/lib/utils";
@@ -23,12 +25,14 @@ type SeriesKey = (typeof SERIES)[number]["key"];
 
 const compact = new Intl.NumberFormat("en-IN", { notation: "compact", maximumFractionDigits: 1 });
 
-/** "2026-11" → "Nov", with the year on January and on the first month shown. */
-function monthLabel(month: string, first = false): string {
-  const [year, number] = month.split("-").map(Number) as [number, number];
-  const name = new Date(Date.UTC(year, number - 1, 1)).toLocaleString("en-IN", { month: "short", timeZone: "UTC" });
+/**
+ * A trend month key ("2026-11" AD, "2083-08" BS: the calendar the server grouped it in) → "Nov" /
+ * "Mangsir", with the year on the year's first month and on the first month shown.
+ */
+function monthLabel(month: string, calendar: Calendar, first = false): string {
+  const number = Number(month.slice(5, 7));
 
-  return number === 1 || first ? `${name} ${String(year).slice(2)}` : name;
+  return formatMonth(month, calendar, { year: number === 1 || first });
 }
 
 function seriesTotal(groups: Record<CostGroupKey, string>, key: SeriesKey): number {
@@ -43,14 +47,14 @@ interface TipProps {
   payload?: readonly { dataKey?: unknown; name?: unknown; value?: unknown; color?: string }[];
 }
 
-function MonthTooltip({ active, payload, label }: TipProps) {
+function MonthTooltip({ active, payload, label, calendar }: TipProps & { calendar: Calendar }) {
   if (!active || !payload?.length) return null;
 
   const total = payload.reduce((sum, entry) => sum + Number(entry.value ?? 0), 0);
 
   return (
     <div className="min-w-48 rounded-md border bg-popover px-3 py-2 text-xs shadow-md">
-      <p className="mb-1.5 font-medium">{monthLabel(String(label), true)}</p>
+      <p className="mb-1.5 font-medium">{monthLabel(String(label), calendar, true)}</p>
       <ul className="grid gap-1">
         {[...payload].reverse().map((entry) => (
           <li key={String(entry.dataKey)} className="flex items-center justify-between gap-4">
@@ -71,7 +75,7 @@ function MonthTooltip({ active, payload, label }: TipProps) {
 }
 
 /** Cost posted per month, stacked by series; series can be hidden; exact figures in a table view. */
-export function MonthlyCostChart({ trend }: { trend: CostOverview["trend"] }) {
+export function MonthlyCostChart({ trend, calendar }: { trend: CostOverview["trend"]; calendar: Calendar }) {
   const [hidden, setHidden] = useState<Set<SeriesKey>>(new Set());
   const [view, setView] = useState<"chart" | "table">("chart");
   const rows = trend.map((month) => ({
@@ -141,7 +145,7 @@ export function MonthlyCostChart({ trend }: { trend: CostOverview["trend"] }) {
             <tbody className="divide-y">
               {trend.map((month, index) => (
                 <tr key={month.month}>
-                  <td className="px-3 py-1.5">{monthLabel(month.month, index === 0)}</td>
+                  <td className="px-3 py-1.5">{monthLabel(month.month, calendar, index === 0)}</td>
                   {SERIES.map((series) => (
                     <td key={series.key} className="px-3 py-1.5 text-right tabular-nums">
                       {moneyText(seriesTotal(month.groups, series.key))}
@@ -164,7 +168,7 @@ export function MonthlyCostChart({ trend }: { trend: CostOverview["trend"] }) {
               <CartesianGrid vertical={false} stroke="var(--viz-grid)" />
               <XAxis
                 dataKey="month"
-                tickFormatter={(month: string, index: number) => monthLabel(month, index === 0)}
+                tickFormatter={(month: string, index: number) => monthLabel(month, calendar, index === 0)}
                 tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
                 tickLine={false}
                 axisLine={false}
@@ -180,7 +184,7 @@ export function MonthlyCostChart({ trend }: { trend: CostOverview["trend"] }) {
               />
               <Tooltip
                 cursor={{ fill: "var(--muted)", opacity: 0.5 }}
-                content={(props) => <MonthTooltip active={props.active} label={props.label} payload={props.payload} />}
+                content={(props) => <MonthTooltip active={props.active} label={props.label} payload={props.payload} calendar={calendar} />}
               />
               {shown.map((series, index) => (
                 <Bar

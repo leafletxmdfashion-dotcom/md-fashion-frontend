@@ -1,5 +1,7 @@
 "use client";
 
+import type { FabricUnit } from "@/features/fabric/types/fabric.types";
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, unwrap, type ApiSuccess } from "@/lib/api-client";
@@ -46,6 +48,9 @@ export interface StartInput {
 }
 
 export interface SeasonFigures {
+  /** Fabric per unit (kg, metres), never added across units. Missing on seasons closed before it was kept. */
+  fabric?: { unit: FabricUnit; bought: number; used: number; left: number }[];
+  /** Totals across units: only for seasons saved without `fabric`. */
   fabricBought: number;
   fabricUsed: number;
   fabricLeft: number;
@@ -76,6 +81,8 @@ export interface CloseCheck {
     pendingBills: number;
   } | null;
   figures: SeasonFigures;
+  /** The end date offered (today, or the start day when that is later) and the last day work is dated. */
+  end: { suggested: string; lastPosting: string | null };
 }
 
 export interface StatementLine {
@@ -334,14 +341,14 @@ export const useStartSeason = () =>
 
 export const useUpdateSeason = () =>
   useSeasonMutation(
-    async ({ id, ...input }: { id: string; name?: string; notes?: string | null }) =>
+    async ({ id, ...input }: { id: string; name?: string; notes?: string | null; startDate?: string }) =>
       (await unwrap(api.patch<ApiSuccess<{ season: Season }>>(`/seasons/${id}`, input))).season,
   );
 
 export const useEndSeason = () =>
   useSeasonMutation(
-    async ({ id, payAtCut }: { id: string; payAtCut: boolean }) =>
-      (await unwrap(api.post<ApiSuccess<{ season: Season }>>(`/seasons/${id}/end`, { payAtCut }))).season,
+    async ({ id, payAtCut, endDate }: { id: string; payAtCut: boolean; endDate: string }) =>
+      (await unwrap(api.post<ApiSuccess<{ season: Season }>>(`/seasons/${id}/end`, { payAtCut, endDate }))).season,
   );
 
 export const useReopenSeason = () =>

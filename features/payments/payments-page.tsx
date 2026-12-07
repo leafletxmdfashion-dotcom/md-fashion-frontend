@@ -23,6 +23,7 @@ import { FormAlert } from "@/components/form/form-alert";
 import { SuggestInput } from "@/components/form/suggest-input";
 import { Page } from "@/components/page-header";
 import { StatCard, StatCardSkeleton } from "@/components/stat-card";
+import { DateField } from "@/components/ui/date-field";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -228,12 +229,11 @@ function RecordDialog({
               </InputGroup>
             </Field>
             <Field id="entry-date" label="Date" error={errors.entryDate}>
-              <Input
+              <DateField
                 id="entry-date"
-                type="date"
                 max={todayISO()}
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
+                onChange={(value) => setDate(value)}
               />
             </Field>
             {movesMoney ? (

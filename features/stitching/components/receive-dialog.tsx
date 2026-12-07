@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { Field } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
+import { DateField } from "@/components/ui/date-field";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Button } from "@/components/ui/button";
 import {
@@ -192,12 +193,11 @@ export function ReceiveDialog({ issue, onOpenChange }: { issue: IssueDetail; onO
 
           <div className="flex flex-wrap items-end justify-between gap-3">
             <Field id="receive-date" label="Date">
-              <Input
+              <DateField
                 id="receive-date"
-                type="date"
                 max={todayISO()}
                 value={date}
-                onChange={(event) => setDate(event.target.value)}
+                onChange={(value) => setDate(value)}
                 className="w-44"
               />
             </Field>
