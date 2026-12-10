@@ -52,6 +52,7 @@ import { AssigneePicker, type Assignee } from "@/features/stitching/components/a
 import { RateHistory, SetRateForm } from "@/features/stitching/components/set-rate-form";
 import { useTeams } from "@/features/stitching/hooks/use-stitching";
 import { pieces } from "@/features/stitching/lib/format";
+import { NeedsSeason, useSeasonAction } from "@/features/seasons/season-gate";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
@@ -1157,6 +1158,7 @@ export function PackingPage() {
   const [packing, setPacking] = useState<{ lotId: string; key: number } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const canPack = hasPermission(user, "packing.manage");
+  const seasonAction = useSeasonAction();
   const showMoney = hasPermission(user, "costing.view");
   const data = summary.data;
 
@@ -1167,10 +1169,12 @@ export function PackingPage() {
         description="Good pieces from stitching wait here by size. A packing team packs them into the godown and is paid per piece, split equally."
         actions={
           canPack ? (
-            <Button onClick={() => setPacking({ lotId: "", key: Date.now() })}>
-              <Package aria-hidden />
-              Pack pieces
-            </Button>
+            <NeedsSeason>
+              <Button onClick={() => setPacking({ lotId: "", key: Date.now() })}>
+                <Package aria-hidden />
+                Pack pieces
+              </Button>
+            </NeedsSeason>
           ) : null
         }
       >
@@ -1227,7 +1231,7 @@ export function PackingPage() {
           </Tabs>
 
           {tab === "queue" ? (
-            <Queue canPack={canPack} onPack={(lotId) => setPacking({ lotId, key: Date.now() })} />
+            <Queue canPack={canPack} onPack={(lotId) => seasonAction(() => setPacking({ lotId, key: Date.now() }))} />
           ) : tab === "entries" ? (
             <EntriesTable showMoney={showMoney} onOpen={setOpen} />
           ) : tab === "staff" ? (

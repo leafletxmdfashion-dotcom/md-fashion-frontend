@@ -49,6 +49,7 @@ import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate, todayISO } from "@/features/fabric/lib/format";
 import { moneyText } from "@/features/production/lib/format";
+import { NeedsSeason } from "@/features/seasons/season-gate";
 import { ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 
@@ -848,7 +849,7 @@ export function LotCostPage() {
           ) : undefined
         }
         actions={
-          <>
+          <NeedsSeason>
             {lot && canAdd && open ? (
               <Button variant="outline" onClick={() => setDialog("add")}>
                 <Plus aria-hidden />
@@ -871,7 +872,7 @@ export function LotCostPage() {
                 Reopen lot
               </Button>
             ) : null}
-          </>
+          </NeedsSeason>
         }
       >
         {sheet.isError ? (

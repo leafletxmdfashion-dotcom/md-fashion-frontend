@@ -46,7 +46,10 @@ export function useCurrentUser() {
     retry: (failureCount, error) => failureCount < 1 && error instanceof ApiError && error.code === "NETWORK_ERROR",
     retryDelay: 500,
   });
-  const archive = useSeason()?.archive ?? false;
+  const season = useSeason();
+  // Only while another season is open: with none open, the controls stay so that using one offers
+  // to start the next season (see SeasonGateProvider) instead of vanishing without a word.
+  const archive = Boolean(season?.archive && season.current);
   const data = query.data;
   // A past season is read-only: without the rights that post season work, every create, edit and
   // reverse control for it hides at once (the API refuses anything dated in it anyway). Things that

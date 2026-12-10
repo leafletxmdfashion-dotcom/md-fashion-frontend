@@ -1,0 +1,207 @@
+"use client";
+
+import { CalendarPlus, Loader2 } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+
+import { Field, fieldProps } from "@/components/form/field";
+import { FormAlert } from "@/components/form/form-alert";
+import { Button } from "@/components/ui/button";
+import { DateField } from "@/components/ui/date-field";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { ApiError } from "@/lib/api-client";
+import { formatDate, todayISO } from "@/lib/dates";
+
+import { useStartSeason, type Season, type SeasonList } from "./seasons.api";
+
+/** Field errors from the API by field name, plus its message for anything else. */
+export function apiErrors(caught: unknown): { fields: Record<string, string>; message: string } {
+  const apiError = caught instanceof ApiError ? caught : null;
+
+  return {
+    fields: Object.fromEntries(Object.entries(apiError?.details ?? {}).map(([key, value]) => [key, value[0] ?? ""])),
+    message: apiError?.message ?? "Something went wrong. Please try again.",
+  };
+}
+
+/** Cancel + primary action, stacked on phones. */
+export function FormActions({ children }: { children: React.ReactNode }) {
+  return <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">{children}</div>;
+}
+
+/** "Garmi 2082" → "Garmi 2083": the last name with its number moved on, as a starting point. */
+function nextName(last: string | null): string {
+  const match = last?.match(/^(.*?)(\d+)(\D*)$/);
+
+  return match ? `${match[1]}${Number(match[2]) + 1}${match[3]}` : "";
+}
+
+/**
+ * What to know about a start date: any past or future day works, but not before the last season
+ * ended; work dated before a future start is refused until that day.
+ */
+export function startHint(
+  startDate: string,
+  { earliest, lastName, firstPosting }: { earliest: string | null; lastName: string | null; firstPosting: string | null },
+): string | undefined {
+  const today = todayISO();
+
+  if (startDate && startDate > today) {
+    return `Starts in the future: nothing can be dated before ${formatDate(startDate)} until then. You can move the start later.`;
+  }
+
+  if (firstPosting) {
+    return `Your records go back to ${formatDate(firstPosting)}. Start on or before that so they belong to this season.`;
+  }
+
+  if (earliest && lastName) {
+    return `${lastName} ended on ${formatDate(earliest)}. Start on or after that day, in the past or the future.`;
+  }
+
+  return "Any day, past or future.";
+}
+
+export interface StartSeasonIntro {
+  title: string;
+  description: React.ReactNode;
+  /** The primary button, e.g. "Start season and continue". */
+  submitLabel?: string;
+}
+
+/**
+ * Starts a season: a name and the day it starts. It runs until the admin ends it. `intro` replaces
+ * the plain heading when something else opened the dialog (an add button with no season open).
+ */
+export function StartSeasonDialog({
+  data,
+  onOpenChange,
+  onStarted,
+  intro,
+}: {
+  data: SeasonList;
+  onOpenChange: (open: boolean) => void;
+  onStarted?: (season: Season) => void;
+  intro?: StartSeasonIntro;
+}) {
+  const startSeason = useStartSeason();
+  const { next } = data;
+  const suggested = nextName(next.lastName);
+  const [name, setName] = useState(suggested);
+  const [startDate, setStartDate] = useState(next.suggestedStart);
+  const [notes, setNotes] = useState("");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const first = data.seasons.length === 0;
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setFormError(null);
+
+    const nextErrors: Record<string, string> = {};
+
+    if (!name.trim()) nextErrors.name = "Give the season a name, e.g. Summer 2082.";
+
+    if (!startDate) nextErrors.startDate = "Choose when the season starts.";
+
+    setErrors(nextErrors);
+
+    if (Object.keys(nextErrors).length > 0) return;
+
+    try {
+      const season = await startSeason.mutateAsync({ name: name.trim(), startDate, notes: notes.trim() || null });
+
+      toast.success(`${season.name} has started.`);
+      onOpenChange(false);
+      onStarted?.(season);
+    } catch (caught) {
+      const { fields, message } = apiErrors(caught);
+
+      setErrors(fields);
+      setFormError(message);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
+        {intro ? (
+          <div className="grid gap-3">
+            <span className="grid size-11 place-items-center rounded-full bg-primary-soft text-primary">
+              <CalendarPlus className="size-5" aria-hidden />
+            </span>
+            <DialogHeader className="gap-1.5">
+              <DialogTitle className="text-lg font-semibold">{intro.title}</DialogTitle>
+              <DialogDescription>{intro.description}</DialogDescription>
+            </DialogHeader>
+          </div>
+        ) : (
+          <DialogHeader>
+            <DialogTitle className="text-lg font-semibold">{first ? "Start your first season" : "Start season"}</DialogTitle>
+            <DialogDescription>New work is counted in this season once it starts.</DialogDescription>
+          </DialogHeader>
+        )}
+        <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-5">
+          {formError ? <FormAlert>{formError}</FormAlert> : null}
+          <Field
+            id="season-name"
+            label="Season name"
+            error={errors.name}
+            description={
+              suggested && name === suggested ? `Suggested from the last season, ${next.lastName}.` : undefined
+            }
+          >
+            <Input
+              {...fieldProps("season-name", errors.name)}
+              autoFocus
+              maxLength={60}
+              placeholder="e.g. Summer 2082"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </Field>
+          <Field
+            id="season-start"
+            label="Starts on"
+            error={errors.startDate}
+            description={startHint(startDate, {
+              earliest: next.earliestStart,
+              lastName: next.lastName,
+              firstPosting: first ? next.firstPosting : null,
+            })}
+          >
+            <DateField
+              {...fieldProps("season-start", errors.startDate)}
+              min={next.earliestStart ?? undefined}
+              value={startDate}
+              onChange={(value) => setStartDate(value)}
+            />
+          </Field>
+          <Field id="season-notes" label="Notes" description="Optional">
+            <Textarea
+              id="season-notes"
+              rows={2}
+              maxLength={500}
+              placeholder="e.g. Jackets and sweaters"
+              value={notes}
+              onChange={(event) => setNotes(event.target.value)}
+            />
+          </Field>
+          <p className="text-[13px] text-muted-foreground">
+            No end date to plan. You end the season when the work is done.
+          </p>
+          <FormActions>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              {intro ? "Not now" : "Cancel"}
+            </Button>
+            <Button type="submit" disabled={startSeason.isPending}>
+              {startSeason.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <CalendarPlus aria-hidden />}
+              {intro?.submitLabel ?? "Start season"}
+            </Button>
+          </FormActions>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

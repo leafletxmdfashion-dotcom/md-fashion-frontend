@@ -17,6 +17,8 @@ import { useSeasons, type Season } from "./seasons.api";
 
 export interface SeasonView {
   seasons: Season[];
+  /** The seasons have been read (false while loading, and without seasons.view). */
+  loaded: boolean;
   /** The open season, if any. */
   current: Season | null;
   /** The season being shown; null for "all seasons" or before the first season. */
@@ -98,6 +100,7 @@ export function SeasonProvider({ children }: { children: React.ReactNode }) {
 
   const view: SeasonView = {
     seasons,
+    loaded: list !== undefined,
     current,
     season,
     all,

@@ -26,6 +26,7 @@ import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate } from "@/features/fabric/lib/format";
 import { moneyText } from "@/features/production/lib/format";
+import { NeedsSeason } from "@/features/seasons/season-gate";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { cn } from "@/lib/utils";
 
@@ -232,7 +233,7 @@ export function GodownItemPage() {
           ) : undefined
         }
         actions={
-          <>
+          <NeedsSeason>
             {canImport && data ? (
               <Button variant="outline" onClick={() => setDialog({ kind: "import", key: Date.now() })}>
                 <PackagePlus aria-hidden />
@@ -250,7 +251,7 @@ export function GodownItemPage() {
                 </Button>
               </>
             ) : null}
-          </>
+          </NeedsSeason>
         }
       >
         {item.isError ? (

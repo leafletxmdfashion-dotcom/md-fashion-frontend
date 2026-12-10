@@ -16,6 +16,7 @@ export type ApiErrorCode =
   | "CSRF_INVALID"
   | "NOT_FOUND"
   | "CONFLICT"
+  | "SEASON_NOT_OPEN"
   | "LAST_OWNER"
   | "RATE_LIMITED"
   | "INTERNAL_ERROR"
@@ -136,8 +137,39 @@ export function setUnauthenticatedHandler(handler: (() => void) | null): void {
   unauthenticatedHandler = handler;
 }
 
+type WriteGuard = (method: string, path: string) => ApiError | null;
+
+let writeGuard: WriteGuard | null = null;
+
+/**
+ * Checked before every write (POST, PUT, PATCH, DELETE) leaves the browser: an error refuses the
+ * write as if the API had (e.g. the season gate while no season is open). Null removes it.
+ */
+export function setWriteGuard(guard: WriteGuard | null): void {
+  writeGuard = guard;
+}
+
+const errorListeners = new Set<(error: ApiError) => void>();
+
+/** Hears every failed request, refused here or by the API. Returns the unsubscribe. */
+export function onApiError(listener: (error: ApiError) => void): () => void {
+  errorListeners.add(listener);
+  return () => {
+    errorListeners.delete(listener);
+  };
+}
+
+function reportError(error: ApiError): ApiError {
+  for (const listener of errorListeners) listener(error);
+  return error;
+}
+
 api.interceptors.request.use(async (config) => {
-  if (config.method && UNSAFE_METHODS.has(config.method.toLowerCase())) {
+  const method = config.method?.toLowerCase();
+  if (method && UNSAFE_METHODS.has(method)) {
+    // Refused before the CSRF token is fetched: nothing reaches the server.
+    const refused = writeGuard?.(method, (config.url ?? "").split("?")[0]!);
+    if (refused) throw refused;
     config.headers.set(CSRF_HEADER, csrfToken ?? (await fetchCsrfToken()));
   }
   return config;
@@ -152,6 +184,8 @@ api.interceptors.response.use(
   async (error: unknown) => {
     // A request cancelled on purpose (superseded search, unmounted view) is not a failure.
     if (axios.isCancel(error)) throw error;
+    // Refused in the browser by the write guard: the server never saw it.
+    if (error instanceof ApiError) throw reportError(error);
     if (axios.isAxiosError(error)) captureRotatedToken(error.response?.headers);
     const apiError = toApiError(error);
     if (apiError.status !== 0 && apiError.status !== 401) markServerActivity();
@@ -169,7 +203,7 @@ api.interceptors.response.use(
     }
 
     if (apiError.code === "AUTH_UNAUTHENTICATED") unauthenticatedHandler?.();
-    throw apiError;
+    throw reportError(apiError);
   },
 );
 

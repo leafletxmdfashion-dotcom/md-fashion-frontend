@@ -8,6 +8,7 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { AuthGuard } from "@/features/auth/components/auth-guard";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { SeasonProvider } from "@/features/seasons/season-context";
+import { SeasonGateProvider } from "@/features/seasons/season-gate";
 
 // The sidebar primitive writes this cookie on every toggle.
 function sidebarWasOpen(): boolean {
@@ -22,13 +23,16 @@ function Shell({ children }: { children: React.ReactNode }) {
     // The season shown comes from the link (useSearchParams), hence the Suspense boundary.
     <Suspense fallback={null}>
       <SeasonProvider>
-        <SidebarProvider defaultOpen={sidebarWasOpen()}>
-          <AppSidebar user={user} />
-          <SidebarInset>
-            <ConnectionBanner />
-            {children}
-          </SidebarInset>
-        </SidebarProvider>
+        {/* With no season open, adding work asks for one first. */}
+        <SeasonGateProvider>
+          <SidebarProvider defaultOpen={sidebarWasOpen()}>
+            <AppSidebar user={user} />
+            <SidebarInset>
+              <ConnectionBanner />
+              {children}
+            </SidebarInset>
+          </SidebarProvider>
+        </SeasonGateProvider>
       </SeasonProvider>
     </Suspense>
   );

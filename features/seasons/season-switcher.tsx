@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ChartNoAxesColumn, Check, ChevronDown, Clock, FolderClock, Layers, Lock } from "lucide-react";
+import { ArrowLeft, CalendarPlus, ChartNoAxesColumn, Check, ChevronDown, Clock, FolderClock, Layers, Lock } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -20,6 +20,7 @@ import { formatDate } from "@/features/fabric/lib/format";
 import { cn } from "@/lib/utils";
 
 import { seasonSlug, useSeason } from "./season-context";
+import { useSeasonGate } from "./season-gate";
 import { Pill } from "./season-ui";
 
 /** Top-bar menu to look at another season; the page stays the same. Hidden until a season exists. */
@@ -116,7 +117,7 @@ export function SeasonSwitcher() {
 }
 
 /** "No season is open" strip: nothing new can be posted until the next season starts. */
-export function NoSeasonBanner({ action }: { action?: React.ReactNode }) {
+export function NoSeasonBanner({ action, first = false }: { action?: React.ReactNode; first?: boolean }) {
   return (
     <div
       role="status"
@@ -124,8 +125,17 @@ export function NoSeasonBanner({ action }: { action?: React.ReactNode }) {
     >
       <Clock className="size-4 shrink-0 text-warning" aria-hidden />
       <p className="min-w-0 flex-1">
-        <span className="font-semibold">No season is open.</span> Nothing new can be posted until the next season
-        starts.
+        {first ? (
+          <>
+            <span className="font-semibold">No season has started yet.</span> Work is recorded in a season: start the
+            first one to begin adding work.
+          </>
+        ) : (
+          <>
+            <span className="font-semibold">No season is open.</span> Nothing new can be posted until the next season
+            starts.
+          </>
+        )}
       </p>
       {action}
     </div>
@@ -140,23 +150,36 @@ export function SeasonBanner() {
   const view = useSeason();
   const pathname = usePathname();
   const { data: user } = useCurrentUser();
+  const gate = useSeasonGate();
 
   // The Seasons page says all of this itself.
-  if (!view?.season || pathname === "/seasons") return null;
+  if (!view || pathname === "/seasons") return null;
 
-  const { season, current, choose } = view;
+  if (gate?.closed) {
+    const first = view.seasons.length === 0;
 
-  if (!current && view.seasons.length > 0) {
     return (
       <NoSeasonBanner
+        first={first}
         action={
-          <Button size="sm" render={<Link href="/seasons" />} nativeButton={false}>
-            {hasPermission(user, "seasons.manage") ? "Start season" : "Seasons"}
-          </Button>
+          hasPermission(user, "seasons.manage") ? (
+            <Button size="sm" onClick={() => gate.prompt()}>
+              <CalendarPlus aria-hidden />
+              {first ? "Start first season" : "Start season"}
+            </Button>
+          ) : (
+            <Button size="sm" variant="outline" render={<Link href="/seasons" />} nativeButton={false}>
+              Seasons
+            </Button>
+          )
         }
       />
     );
   }
+
+  if (!view.season) return null;
+
+  const { season, current, choose } = view;
 
   if (!view.archive) return null;
 

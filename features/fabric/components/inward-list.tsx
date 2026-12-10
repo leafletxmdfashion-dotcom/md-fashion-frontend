@@ -13,6 +13,7 @@ import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
 import { cn } from "@/lib/utils";
 import { CarriedChip } from "@/features/seasons/carried-chip";
+import { NeedsSeason } from "@/features/seasons/season-gate";
 
 import { useFabricOptions, useInwards } from "../hooks/use-fabric";
 import { formatDate, formatMoney, formatQty, inwardNumber, UNIT_LABEL } from "../lib/format";
@@ -186,7 +187,7 @@ export function InwardList() {
       title="Purchase / Inward"
       description="Fabric received from suppliers. Adding a purchase creates the fabric if it is new and adds it to stock through the ledger."
       actions={
-        <>
+        <NeedsSeason>
         {canAdjust ? (
           <Button
             variant="outline"
@@ -202,7 +203,7 @@ export function InwardList() {
             Add purchase
           </Button>
         ) : null}
-        </>
+        </NeedsSeason>
       }
     >
       <div className="grid gap-4">

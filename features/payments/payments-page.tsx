@@ -47,6 +47,7 @@ import { useKarigarOptions } from "@/features/production/hooks/use-production";
 import { CATEGORY_LABEL, karigarCode, moneyText } from "@/features/production/lib/format";
 import { useSeason, useSeasonAsOf } from "@/features/seasons/season-context";
 import type { KarigarCategory } from "@/features/production/types/production.types";
+import { useSeasonAction } from "@/features/seasons/season-gate";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
@@ -663,7 +664,10 @@ export function PaymentsPage() {
   } | null>(null);
   const [reversing, setReversing] = useState<LedgerEntry | null>(null);
   const tab = filters.tab === "entries" ? "entries" : "balances";
-  const openRecord = (personId: string, type: ManualType) => setRecord({ personId, type, key: Date.now() });
+  const seasonAction = useSeasonAction();
+  // From the header, a person's page and the row menus alike: with no season open, it asks first.
+  const openRecord = (personId: string, type: ManualType) =>
+    seasonAction(() => setRecord({ personId, type, key: Date.now() }));
 
   return (
     <RequirePermission permission="payments.view" title="Payments">

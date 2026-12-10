@@ -268,7 +268,9 @@ export interface SeasonSummary {
   }[];
 }
 
-const KEY = ["seasons"] as const;
+/** The season list (useSeasons): every other season query sits under it. */
+export const SEASONS_KEY = ["seasons"] as const;
+const KEY = SEASONS_KEY;
 
 export const useSeasons = (enabled = true) =>
   useQuery({

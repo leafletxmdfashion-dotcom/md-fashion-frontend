@@ -21,6 +21,7 @@ import { moneyText } from "@/features/production/lib/format";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { cn } from "@/lib/utils";
 import { CarriedChip } from "@/features/seasons/carried-chip";
+import { NeedsSeason, useSeasonAction } from "@/features/seasons/season-gate";
 
 import { useIssues, useLotBalance, useRework, useTeams } from "../hooks/use-stitching";
 import { issueNumber } from "../lib/format";
@@ -388,6 +389,7 @@ export function StitchingPage() {
   const [making, setMaking] = useState(0);
   const [entry, setEntry] = useState<string | null>(null);
   const canIssue = hasPermission(user, "stitching.issue");
+  const seasonAction = useSeasonAction();
 
   return (
     <RequirePermission permission="stitching.view" title="Stitching">
@@ -396,16 +398,18 @@ export function StitchingPage() {
         description="Cut pieces issued to Jogadi teams, and what came back: Good, Rework and Reject. Items made from cutting wastage start here too."
         actions={
           canIssue ? (
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" onClick={() => setMaking(Date.now())}>
-                <Recycle aria-hidden />
-                Make from wastage
-              </Button>
-              <Button onClick={() => setIssuing(Date.now())}>
-                <Plus aria-hidden />
-                Issue to Jogadi
-              </Button>
-            </div>
+            <NeedsSeason>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" onClick={() => setMaking(Date.now())}>
+                  <Recycle aria-hidden />
+                  Make from wastage
+                </Button>
+                <Button onClick={() => setIssuing(Date.now())}>
+                  <Plus aria-hidden />
+                  Issue to Jogadi
+                </Button>
+              </div>
+            </NeedsSeason>
           ) : null
         }
       >
@@ -418,7 +422,7 @@ export function StitchingPage() {
           </Tabs>
 
           {tab === "wastage" ? (
-            <WastageTab canMake={canIssue} onMake={() => setMaking(Date.now())} onOpen={setEntry} />
+            <WastageTab canMake={canIssue} onMake={() => seasonAction(() => setMaking(Date.now()))} onOpen={setEntry} />
           ) : (
             <IssuesView issuing={issuing} onIssuingChange={setIssuing} onOpen={setSelected} />
           )}

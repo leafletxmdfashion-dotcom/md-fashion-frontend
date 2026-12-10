@@ -12,6 +12,7 @@ import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate } from "@/features/fabric/lib/format";
 import { CarriedChip } from "@/features/seasons/carried-chip";
+import { NeedsSeason } from "@/features/seasons/season-gate";
 
 import { useBatches, useLots } from "../hooks/use-production";
 import { BATCH_STATUS, bothUnits, cutNumber, kgText } from "../lib/format";
@@ -141,10 +142,12 @@ export function NewCuttingButton() {
   const { data: user } = useCurrentUser();
 
   return hasPermission(user, "production.manage") ? (
-    <ButtonLink href="/cutting/new">
-      <Plus aria-hidden />
-      New cutting
-    </ButtonLink>
+    <NeedsSeason>
+      <ButtonLink href="/cutting/new">
+        <Plus aria-hidden />
+        New cutting
+      </ButtonLink>
+    </NeedsSeason>
   ) : null;
 }
 

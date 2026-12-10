@@ -54,6 +54,7 @@ import { MergeItemsButton, MergeItemsDialog } from "@/features/production/compon
 import { moneyText } from "@/features/production/lib/format";
 import { useSeasonAsOf } from "@/features/seasons/season-context";
 import { pieces } from "@/features/stitching/lib/format";
+import { NeedsSeason } from "@/features/seasons/season-gate";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
@@ -1118,34 +1119,36 @@ export function GodownPage() {
           canManage || canMerge || canImport ? (
             <>
               {canMerge ? <MergeItemsButton /> : null}
-              {canImport ? (
-                <Button variant="outline" onClick={() => setImporting(Date.now())}>
-                  <PackagePlus aria-hidden />
-                  Import items
-                </Button>
-              ) : null}
-              {canManage ? (
-                <>
-                  <Button
-                    variant="outline"
-                    onClick={() => setDialog({ kind: "adjust", articleId: "", key: Date.now() })}
-                  >
-                    Correct a count
+              <NeedsSeason>
+                {canImport ? (
+                  <Button variant="outline" onClick={() => setImporting(Date.now())}>
+                    <PackagePlus aria-hidden />
+                    Import items
                   </Button>
-                  <Button
-                    onClick={() =>
-                      setDialog({
-                        kind: "dispatch",
-                        articleId: "",
-                        key: Date.now(),
-                      })
-                    }
-                  >
-                    <Truck aria-hidden />
-                    Dispatch
-                  </Button>
-                </>
-              ) : null}
+                ) : null}
+                {canManage ? (
+                  <>
+                    <Button
+                      variant="outline"
+                      onClick={() => setDialog({ kind: "adjust", articleId: "", key: Date.now() })}
+                    >
+                      Correct a count
+                    </Button>
+                    <Button
+                      onClick={() =>
+                        setDialog({
+                          kind: "dispatch",
+                          articleId: "",
+                          key: Date.now(),
+                        })
+                      }
+                    >
+                      <Truck aria-hidden />
+                      Dispatch
+                    </Button>
+                  </>
+                ) : null}
+              </NeedsSeason>
             </>
           ) : null
         }
