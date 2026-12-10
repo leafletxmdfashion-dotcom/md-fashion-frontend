@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { DateField } from "@/components/ui/date-field";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -80,7 +81,7 @@ export function FilterEditor<T>({
   }
 
   const [lowKey, highKey] = keys as [string, string];
-  const type = filter.type === "date" ? "date" : "number";
+  const isDate = filter.type === "date";
   const unit = filter.type === "number" ? filter.unit : undefined;
   return (
     <div className="grid grid-cols-2 gap-2">
@@ -91,16 +92,27 @@ export function FilterEditor<T>({
         <label key={key} className="grid gap-1 text-xs text-muted-foreground">
           {label}
           {unit ? ` (${unit})` : ""}
-          <Input
-            autoFocus={index === 0}
-            type={type}
-            inputMode={type === "number" ? "decimal" : undefined}
-            step="any"
-            value={draft[key!] ?? ""}
-            onChange={(event) => setDraft({ ...draft, [key!]: event.target.value })}
-            onKeyDown={onEnter}
-            className="h-8 text-[13px] text-foreground"
-          />
+          {isDate ? (
+            // Typed and shown in the user's calendar; the filter keeps the AD date.
+            <DateField
+              autoFocus={index === 0}
+              value={draft[key!] ?? ""}
+              onChange={(value) => setDraft({ ...draft, [key!]: value })}
+              onKeyDown={onEnter}
+              className="text-[13px] text-foreground"
+            />
+          ) : (
+            <Input
+              autoFocus={index === 0}
+              type="number"
+              inputMode="decimal"
+              step="any"
+              value={draft[key!] ?? ""}
+              onChange={(event) => setDraft({ ...draft, [key!]: event.target.value })}
+              onKeyDown={onEnter}
+              className="h-8 text-[13px] text-foreground"
+            />
+          )}
         </label>
       ))}
     </div>
@@ -124,7 +136,15 @@ export function ColumnHeader<T>({ column, values, sort, onSort, onFilter }: Prop
   }
 
   const apply = () => {
-    onFilter(Object.fromEntries(keys.map((key) => [key, (draft[key] ?? "").trim()])));
+    const next = Object.fromEntries(keys.map((key) => [key, (draft[key] ?? "").trim()]));
+    // Min 100 / Max 10 (or From after To) would match nothing; read it as the range the user meant.
+    if (keys.length === 2) {
+      const [low, high] = keys as [string, string];
+      const reversed =
+        column.filter?.type === "date" ? next[low]! > next[high]! : Number(next[low]) > Number(next[high]);
+      if (next[low] && next[high] && reversed) [next[low], next[high]] = [next[high]!, next[low]!];
+    }
+    onFilter(next);
     setOpen(false);
   };
   const clear = () => {
@@ -145,7 +165,7 @@ export function ColumnHeader<T>({ column, values, sort, onSort, onFilter }: Prop
           <button
             type="button"
             className={cn(
-              "group/header -mx-1.5 inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[11px] font-semibold tracking-wider uppercase outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-popup-open:bg-accent",
+              "group/header -mx-1.5 inline-flex h-7 pointer-coarse:h-10 items-center gap-1 rounded-md px-1.5 text-[11px] font-semibold tracking-wider uppercase outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-popup-open:bg-accent",
               (sortedDir || filtered) && "text-foreground",
               column.align === "right" && "flex-row-reverse",
             )}

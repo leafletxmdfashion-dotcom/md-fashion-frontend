@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useId } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -16,13 +16,17 @@ export function ListPagination({
   total,
   onPageChange,
   onPageSizeChange,
+  pageSizes = PAGE_SIZES,
 }: {
   page: number;
   pageSize: number;
   total: number;
   onPageChange: (page: number) => void;
   onPageSizeChange: (pageSize: number) => void;
+  /** Sizes offered; one size = a fixed page, no "Rows per page" picker. */
+  pageSizes?: readonly number[];
 }) {
+  const labelId = useId();
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const current = Math.min(page, pages);
   const first = total === 0 ? 0 : (current - 1) * pageSize + 1;
@@ -32,17 +36,18 @@ export function ListPagination({
     if (total > 0 && page > pages) onPageChange(pages);
   }, [total, page, pages, onPageChange]);
 
-  const sizes = PAGE_SIZES.map((size) => ({ value: String(size), label: String(size) }));
+  const sizes = pageSizes.map((size) => ({ value: String(size), label: String(size) }));
 
   return (
     <nav
       aria-label="Pagination"
       className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 text-[13px] text-muted-foreground"
     >
+      {sizes.length > 1 ? (
       <div className="flex items-center gap-2">
-        <span id="rows-per-page">Rows per page</span>
+        <span id={labelId}>Rows per page</span>
         <Select items={sizes} value={String(pageSize)} onValueChange={(value) => onPageSizeChange(Number(value))}>
-          <SelectTrigger size="sm" aria-labelledby="rows-per-page" className="w-[72px] bg-card">
+          <SelectTrigger size="sm" aria-labelledby={labelId} className="w-[72px] bg-card">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -54,7 +59,8 @@ export function ListPagination({
           </SelectContent>
         </Select>
       </div>
-      <div className="flex items-center gap-3">
+      ) : null}
+      <div className="flex items-center gap-3 sm:ml-auto">
         <p className="tabular-nums" aria-live="polite">
           {number.format(first)}–{number.format(last)} of {number.format(total)}
         </p>

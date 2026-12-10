@@ -1,7 +1,8 @@
 "use client";
 
-import { ArrowDownToLine, ArrowUpFromLine, History, Package, ScrollText, Wallet } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, History, Package, Pencil, ScrollText, Wallet } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 
 import { DataTable, useDataTableState, type DataColumn } from "@/components/data-table/data-table";
 import { EmptyState } from "@/components/states";
@@ -10,9 +11,11 @@ import { StatusChip, type StatusTone } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
+import { hasPermission } from "@/features/auth/lib/permissions";
 import { ApiError } from "@/lib/api-client";
-import { downloadServerCsv } from "@/lib/csv";
 import { cn } from "@/lib/utils";
+import { useSeason, useSeasonAsOf } from "@/features/seasons/season-context";
 
 import { useFabric, useFabricList, useFabricOptions, useMovements } from "../hooks/use-fabric";
 import {
@@ -27,6 +30,7 @@ import {
   UNIT_NAME,
 } from "../lib/format";
 import type { Fabric, FabricUnit, Movement, MovementPage, MovementType } from "../types/fabric.types";
+import { EditFabricDialog } from "./edit-fabric-dialog";
 import { FabricCombobox } from "./fabric-combobox";
 import { FabricPage } from "./fabric-page";
 
@@ -35,6 +39,8 @@ const TYPE_TONE: Record<MovementType, StatusTone> = {
   PURCHASE_REVERSAL: "danger",
   ADJUSTMENT_IN: "info",
   ADJUSTMENT_OUT: "warning",
+  CUTTING_ISSUE: "neutral",
+  CUTTING_RETURN: "info",
 };
 
 function Reference({ movement }: { movement: Movement }) {
@@ -66,8 +72,8 @@ const COLUMNS: DataColumn<Movement>[] = [
     className: "hidden sm:table-cell",
     sortable: true,
     filter: { type: "date" },
+    season: true,
     skeleton: { width: "w-20" },
-    csv: (movement) => movement.date,
     cell: (movement) => <span className="whitespace-nowrap text-muted-foreground">{formatDate(movement.date)}</span>,
   },
   {
@@ -83,7 +89,6 @@ const COLUMNS: DataColumn<Movement>[] = [
       })),
     },
     skeleton: { width: "w-20" },
-    csv: (movement) => MOVEMENT_LABEL[movement.type],
     cell: (movement) => (
       <>
         <StatusChip tone={TYPE_TONE[movement.type]}>{MOVEMENT_LABEL[movement.type]}</StatusChip>
@@ -97,7 +102,6 @@ const COLUMNS: DataColumn<Movement>[] = [
     sortable: true,
     filter: { type: "text", placeholder: "Name or code contains…" },
     skeleton: { sub: true, width: "w-24" },
-    csv: (movement) => `${movement.fabric.name} (${movement.fabric.code})`,
     cell: (movement) => (
       <>
         <p className="font-medium">{movement.fabric.name}</p>
@@ -110,26 +114,7 @@ const COLUMNS: DataColumn<Movement>[] = [
     header: "Reference",
     className: "hidden max-w-64 md:table-cell",
     skeleton: { sub: true, width: "w-16" },
-    csv: (movement) => (movement.inward ? inwardNumber(movement.inward.number) : movement.reason),
     cell: (movement) => <Reference movement={movement} />,
-  },
-  {
-    id: "colorRoll",
-    header: "Colour / roll",
-    className: "hidden lg:table-cell",
-    sortable: true,
-    filter: { type: "text", placeholder: "Colour or roll contains…" },
-    skeleton: { sub: true, width: "w-14" },
-    csv: (movement) => [movement.color, movement.rollRef].filter(Boolean).join(" / "),
-    cell: (movement) =>
-      movement.color || movement.rollRef ? (
-        <>
-          <p>{movement.color ?? "—"}</p>
-          <p className="text-xs text-muted-foreground">{movement.rollRef ?? ""}</p>
-        </>
-      ) : (
-        <span className="text-muted-foreground">—</span>
-      ),
   },
   {
     id: "qtyIn",
@@ -139,7 +124,6 @@ const COLUMNS: DataColumn<Movement>[] = [
     sortable: true,
     filter: { type: "number" },
     skeleton: { width: "w-10" },
-    csv: (movement) => movement.qtyIn || null,
     cell: (movement) =>
       movement.qtyIn ? (
         <span className="text-success">+{formatNumber(movement.qtyIn)}</span>
@@ -155,7 +139,6 @@ const COLUMNS: DataColumn<Movement>[] = [
     sortable: true,
     filter: { type: "number" },
     skeleton: { width: "w-10" },
-    csv: (movement) => movement.qtyOut || null,
     cell: (movement) =>
       movement.qtyOut ? (
         <span className="text-destructive">−{formatNumber(movement.qtyOut)}</span>
@@ -187,7 +170,6 @@ const COLUMNS: DataColumn<Movement>[] = [
     align: "right",
     className: "hidden sm:table-cell",
     skeleton: { width: "w-16" },
-    csv: (movement) => `${movement.balance} ${UNIT_LABEL[movement.fabric.unit]}`,
     cell: (movement) => (
       <span className="font-medium whitespace-nowrap">{formatQty(movement.balance, movement.fabric.unit)}</span>
     ),
@@ -199,7 +181,6 @@ const COLUMNS: DataColumn<Movement>[] = [
     sortable: true,
     filter: { type: "text", placeholder: "Name contains…" },
     skeleton: { width: "w-20" },
-    csv: (movement) => movement.createdBy,
     cell: (movement) => <span className="text-muted-foreground">{movement.createdBy ?? "—"}</span>,
   },
 ];
@@ -227,6 +208,7 @@ function LedgerStats({
   to,
   refreshing,
   failed,
+  onEdit,
 }: {
   fabricId: string | undefined;
   fabric: Fabric | undefined;
@@ -237,9 +219,11 @@ function LedgerStats({
   refreshing: boolean;
   /** The ledger failed to load: the table shows the error and its retry; no figures to show. */
   failed: boolean;
+  /** Opens the fabric's edit form; absent without fabric.manage. */
+  onEdit?: () => void;
 }) {
   const grid = cn("grid grid-cols-2 gap-3 transition-opacity lg:grid-cols-4", refreshing && "opacity-60");
-  const stock = useFabricList({ page: 1, pageSize: 1 }).data?.summary;
+  const stock = useFabricList({ page: 1, pageSize: 1, ...useSeasonAsOf() }).data?.summary;
   if (failed && !data) return null;
 
   if (fabricId) {
@@ -255,6 +239,12 @@ function LedgerStats({
           <span className="text-[13px] text-muted-foreground">
             {fabric.code} · {UNIT_NAME[fabric.unit]}
           </span>
+          {onEdit ? (
+            <Button variant="ghost" size="sm" className="ml-auto" onClick={onEdit}>
+              <Pencil aria-hidden />
+              Edit fabric
+            </Button>
+          ) : null}
         </div>
         <div className={grid}>
           <StatCard label="Opening" icon={History} value={formatQty(summary.opening, fabric.unit)} context={period} />
@@ -275,7 +265,13 @@ function LedgerStats({
             icon={Package}
             value={formatQty(summary.closing, fabric.unit)}
             tone={to ? "default" : STOCK_TONE[state]}
-            context={to ? `On ${formatDate(to)}` : `Worth ${formatMoney(fabric.stockValue)}${reorder}`}
+            context={
+              to
+                ? `On ${formatDate(to)}`
+                : fabric.stockValue != null
+                  ? `Worth ${formatMoney(fabric.stockValue)}${reorder}`
+                  : reorder.replace(/^ · /, "") || undefined
+            }
           />
         </div>
       </section>
@@ -299,16 +295,71 @@ function LedgerStats({
         context="Reversals, reductions"
       />
       <StatCard
-        label="Stock value"
+        label={stock.stockValue != null ? "Stock value" : "Fabrics"}
         icon={Wallet}
-        value={formatMoney(stock.stockValue)}
+        value={stock.stockValue != null ? formatMoney(stock.stockValue) : formatNumber(stock.fabrics)}
         context={
           stock.reorder > 0
             ? `${stock.reorder} fabric${stock.reorder === 1 ? "" : "s"} need reorder`
             : `${stock.fabrics} fabric${stock.fabrics === 1 ? "" : "s"}, none need reorder`
         }
-        href={stock.reorder > 0 ? "/fabric?stock=low" : "/fabric"}
       />
+    </section>
+  );
+}
+
+/**
+ * Fabric in store when the season started, brought forward from the season before: the ledger's
+ * opening, fabric by fabric. Each opens that fabric's ledger, where the Opening card carries it on.
+ */
+function BroughtForward({ start, onPick }: { start: string; onPick: (fabricId: string) => void }) {
+  const view = useSeason();
+  const dayBefore = new Date(Date.parse(`${start}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  const previous = view?.seasons
+    .filter((season) => season.status === "CLOSED" && season.number < (view.season?.number ?? 0))
+    .sort((a, b) => b.number - a.number)[0];
+  const list = useFabricList({
+    asOf: previous?.endDate ?? dayBefore,
+    ...(previous ? { seasonId: previous.id } : {}),
+    balanceMin: 0.001,
+    sort: "fabric",
+    dir: "asc",
+    page: 1,
+    pageSize: 100,
+  });
+  const fabrics = list.data?.fabrics ?? [];
+
+  if (fabrics.length === 0) return null;
+
+  return (
+    <section aria-labelledby="brought-forward" className="grid gap-3 rounded-lg border bg-card p-4 sm:p-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <h2 id="brought-forward" className="text-[15px] font-semibold">
+            Brought forward{previous ? ` from ${previous.name}` : ""}
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            Fabric in store at the start of this season. Pick one to see its ledger.
+          </p>
+        </div>
+        <StatusChip tone="info">
+          {fabrics.length} {fabrics.length === 1 ? "fabric" : "fabrics"}
+        </StatusChip>
+      </div>
+      <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        {fabrics.map((fabric) => (
+          <li key={fabric.id}>
+            <button
+              type="button"
+              onClick={() => onPick(fabric.id)}
+              className="flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left text-[13px] transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/40"
+            >
+              <span className="min-w-0 truncate font-medium">{fabric.name}</span>
+              <span className="shrink-0 font-semibold tabular-nums">{formatQty(fabric.balance, fabric.unit)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -327,7 +378,10 @@ function StatsSkeleton({ label, heading = false }: { label: string; heading?: bo
 }
 
 export function FabricLedger() {
+  const { data: user } = useCurrentUser();
   const fabrics = useFabricOptions();
+  const [editing, setEditing] = useState(0);
+  const seasonStart = useSeason()?.range?.from;
   // `fabric` (the picked fabric's id) is the page's own URL key; links point here with it.
   const table = useDataTableState(COLUMNS, ["fabric"]);
   const { fabric: fabricId, ...columnParams } = table.params;
@@ -374,7 +428,12 @@ export function FabricLedger() {
             to={to}
             refreshing={movements.isPlaceholderData}
             failed={movements.isError}
+            onEdit={hasPermission(user, "fabric.manage") ? () => setEditing(Date.now()) : undefined}
           />
+        )}
+
+        {notFound || fabricId || !seasonStart || table.filters.dateFrom ? null : (
+          <BroughtForward start={seasonStart} onPick={(next) => table.setFilters({ fabric: next })} />
         )}
 
         {notFound ? null : (
@@ -390,7 +449,7 @@ export function FabricLedger() {
             error={movements.error}
             onRetry={() => void movements.refetch()}
             searchLabel="Search movements"
-            searchPlaceholder="Search fabric, colour, roll, reason…"
+            searchPlaceholder="Search fabric, reason…"
             isEmpty={Object.keys(columnParams).length === 0}
             empty={{
               icon: ScrollText,
@@ -419,9 +478,8 @@ export function FabricLedger() {
                   ]
                 : []
             }
-            onExport={() => downloadServerCsv("/fabrics/movements/export", params)}
-            exportName="fabric-ledger"
-            bulkActions={() => null}
+            exportPath="/fabrics/movements/export"
+            exportParams={params}
             rowActions={(movement) => (
               <>
                 {fabricId ? null : (
@@ -436,14 +494,19 @@ export function FabricLedger() {
                     Open purchase {inwardNumber(movement.inward.number)}
                   </DropdownMenuItem>
                 ) : null}
-                <DropdownMenuItem render={<Link href={`/fabric?q=${movement.fabric.code}`} />}>
-                  Open in Fabric Master
-                </DropdownMenuItem>
               </>
             )}
           />
         )}
       </div>
+      {editing && fabricId ? (
+        <EditFabricDialog
+          key={editing}
+          fabricId={fabricId}
+          open
+          onOpenChange={(open) => (open ? undefined : setEditing(0))}
+        />
+      ) : null}
     </FabricPage>
   );
 }

@@ -19,7 +19,15 @@ export default defineConfig({
     // Uses the installed Edge by default; set PW_CHANNEL="" to use Playwright's Chromium.
     channel: process.env.PW_CHANNEL ?? "msedge",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], channel: process.env.PW_CHANNEL ?? "msedge" } }],
+  projects: [
+    {
+      name: "chromium",
+      use: {
+        ...devices["Desktop Chrome"],
+        channel: process.env.PW_CHANNEL ?? "msedge",
+      },
+    },
+  ],
   webServer: [
     {
       command: "npx tsx src/server.ts",
@@ -30,11 +38,14 @@ export default defineConfig({
       timeout: 60_000,
     },
     {
-      command: `npx next dev --port ${E2E.appPort}`,
+      // PW_BUILD=1: a production build instead of the dev server (steadier for long full runs).
+      command: process.env.PW_BUILD
+        ? `npx next build && npx next start --port ${E2E.appPort}`
+        : `npx next dev --port ${E2E.appPort}`,
       url: `${E2E.appUrl}/login`,
-      env: { API_URL: E2E.apiUrl },
+      env: { API_URL: E2E.apiUrl, NEXT_DIST_DIR: ".next-e2e" },
       reuseExistingServer: false,
-      timeout: 180_000,
+      timeout: process.env.PW_BUILD ? 600_000 : 180_000,
     },
   ],
 });

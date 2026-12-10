@@ -1,3 +1,4 @@
+import { formatDate } from "@/lib/dates";
 import type { ColumnShape } from "@/components/states";
 
 export type ColumnFilter =
@@ -22,8 +23,10 @@ export interface DataColumn<T> {
   headerHidden?: boolean;
   /** False keeps the column out of the column picker (e.g. the identifying column). */
   hideable?: boolean;
-  /** Value written when exporting selected rows. */
-  csv?: (row: T) => string | number | null | undefined;
+  /** A date column that places the row in a season: the list keeps to the season being shown. */
+  season?: boolean;
+  /** With `season`: in the open season, also list rows from before it whose work is still open. */
+  carried?: boolean;
 }
 
 /** Query-string keys a column's filter uses; mirrors md_backend/src/lib/list-query.ts. */
@@ -51,7 +54,10 @@ export function describeFilter(column: DataColumn<never>, values: Record<string,
     if (picked.length === 0) return null;
     return picked.map((value) => filter.options.find((option) => option.value === value)?.label ?? value).join(", ");
   }
-  const [low, high] = filterKeys(column).map((key) => values[key]);
+  // Dates are shown in the user's calendar; the filter values stay AD.
+  const [low, high] = filterKeys(column).map((key) =>
+    filter.type === "date" && values[key] ? formatDate(values[key]) : values[key],
+  );
   const unit = filter.type === "number" && filter.unit ? ` ${filter.unit}` : "";
   if (low && high) return `${low} – ${high}${unit}`;
   if (low) return `${filter.type === "date" ? "from" : "≥"} ${low}${unit}`;

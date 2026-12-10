@@ -9,9 +9,12 @@ const eslintConfig = defineConfig([
   globalIgnores([
     // Default ignores of eslint-config-next:
     ".next/**",
+    ".next-e2e/**",
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Vendored Oxlint plugin; linted by its own upstream, not by this project.
+    "tools/**",
   ]),
 ]);
 

@@ -21,10 +21,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useSeason } from "@/features/seasons/season-context";
 import { useUrlFilters } from "@/hooks/use-url-filters";
-import { downloadCsv } from "@/lib/csv";
+import { ApiError } from "@/lib/api-client";
+import { downloadServerCsv } from "@/lib/csv";
 import { cn } from "@/lib/utils";
 
 import { ColumnHeader, FilterEditor } from "./column-header";
@@ -39,8 +41,17 @@ export type { DataColumn } from "./types";
 export function useDataTableState<T>(columns: DataColumn<T>[], extraKeys: readonly string[] = []) {
   const keys = ["q", "sort", "dir", ...extraKeys, ...columns.flatMap(filterKeys)];
   const url = useUrlFilters(keys);
+  const season = useSeason();
+  const range = season?.range;
   const { q, sort, dir, ...rest } = url.filters;
   const params: Record<string, string> = Object.fromEntries(Object.entries(rest).filter(([, value]) => value));
+  const dated = columns.find((column) => column.season && column.filter?.type === "date");
+
+  // The list keeps to the season shown, inside any dates the user picked (sent, not shown as a filter).
+  // In the open season, unfinished work from before it is carried in, unless the user picked a From.
+  if (dated?.carried && range && !season?.archive && !params[`${dated.id}From`]) params.carried = "1";
+  if (dated && season?.season) params.seasonId = season.season.id;
+  if (dated && range) Object.assign(params, seasonDates(dated.id, params, range));
   if (q) params.search = q;
   if (sort) {
     params.sort = sort;
@@ -54,6 +65,21 @@ export function useDataTableState<T>(columns: DataColumn<T>[], extraKeys: readon
 }
 
 export type DataTableState = ReturnType<typeof useDataTableState>;
+
+/** A date column's From/To narrowed to a season's range (ISO dates compare as text). */
+export function seasonDates(
+  id: string,
+  params: Record<string, string>,
+  range: { from: string; to: string },
+): Record<string, string> {
+  const from = params[`${id}From`];
+  const to = params[`${id}To`];
+
+  return {
+    [`${id}From`]: from && from > range.from ? from : range.from,
+    [`${id}To`]: to && to < range.to ? to : range.to,
+  };
+}
 
 export interface ExtraFilter {
   label: string;
@@ -88,15 +114,18 @@ interface DataTableProps<T> {
   extraFilters?: ExtraFilter[];
   toolbarStart?: React.ReactNode;
   toolbarEnd?: React.ReactNode;
-  /** Server CSV export of every row matching the current filters. */
-  onExport?: () => Promise<void>;
+  /**
+   * Server CSV export (API path, e.g. "/packing/entries/export"): Export downloads every row
+   * matching the current search and filters; Export selected sends the chosen rows' ids.
+   */
+  exportPath?: string;
+  /** Query for the export; defaults to the table's own params. */
+  exportParams?: Record<string, string | number | undefined>;
   /** Menu items for a row's ⋯ button. */
   rowActions?: (row: T) => React.ReactNode;
   onRowClick?: (row: T) => void;
   /** Enables row checkboxes; renders bulk actions for the selection. */
   bulkActions?: (rows: T[], clear: () => void) => React.ReactNode;
-  footer?: (rows: T[]) => React.ReactNode;
-  exportName?: string;
 }
 
 function readHidden(id: string, columns: DataColumn<unknown>[]): Set<string> {
@@ -109,6 +138,7 @@ function readHidden(id: string, columns: DataColumn<unknown>[]): Set<string> {
   }
 }
 
+/** Filters / Sort / Columns: an outlined button, its name shown from small screens up. */
 function ToolbarButton({
   label,
   count,
@@ -120,22 +150,22 @@ function ToolbarButton({
       <TooltipTrigger
         render={
           <Button
-            variant="ghost"
-            size="icon"
+            variant="outline"
             aria-label={count ? `${label} (${count} active)` : label}
-            className="relative text-muted-foreground hover:text-foreground data-popup-open:bg-accent data-popup-open:text-foreground"
+            className="gap-1.5 px-2.5 text-muted-foreground hover:text-foreground data-popup-open:bg-muted data-popup-open:text-foreground sm:px-3"
             {...props}
           />
         }
       >
         {children}
+        <span className="hidden sm:inline">{label}</span>
         {count ? (
-          <span className="absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground">
+          <span className="flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums">
             {count}
           </span>
         ) : null}
       </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
+      <TooltipContent className="sm:hidden">{label}</TooltipContent>
     </Tooltip>
   );
 }
@@ -158,12 +188,11 @@ export function DataTable<T>({
   extraFilters = [],
   toolbarStart,
   toolbarEnd,
-  onExport,
+  exportPath,
+  exportParams,
   rowActions,
   onRowClick,
   bulkActions,
-  footer,
-  exportName = id,
 }: DataTableProps<T>) {
   const [hidden, setHidden] = useState(() => readHidden(id, columns as DataColumn<unknown>[]));
   const [selected, setSelected] = useState<Map<string, T>>(new Map());
@@ -180,13 +209,16 @@ export function DataTable<T>({
   }
 
   const visible = columns.filter((column) => !hidden.has(column.id));
-  const selectable = Boolean(bulkActions);
-  const colSpan = visible.length + (selectable ? 1 : 0) + (rowActions ? 1 : 0);
+  // Rows can be picked to export just those, or for the page's bulk actions.
+  const selectable = Boolean(bulkActions || exportPath);
   const filterable = columns.filter((column) => column.filter);
   const sortable = columns.filter((column) => column.sortable);
 
   const activeColumnFilters = filterable
-    .map((column) => ({ column, text: describeFilter(column as DataColumn<never>, state.filters) }))
+    .map((column) => ({
+      column,
+      text: describeFilter(column as DataColumn<never>, state.filters),
+    }))
     .filter((entry): entry is { column: DataColumn<T>; text: string } => entry.text !== null);
   const activeCount = activeColumnFilters.length + extraFilters.length;
   const anyFilter = activeCount > 0 || Boolean(state.filters.q);
@@ -227,22 +259,17 @@ export function DataTable<T>({
   };
   const clearSelection = () => setSelected(new Map());
 
-  const exportSelected = () => {
-    const exportable = columns.filter((column) => column.csv);
-    downloadCsv(
-      `${exportName}-selected`,
-      exportable.map((column) => column.header),
-      [...selected.values()].map((row) => exportable.map((column) => column.csv!(row) ?? null)),
-    );
-  };
-
-  const runExport = async () => {
-    if (!onExport) return;
+  const runExport = async (ids?: string[]) => {
+    if (!exportPath) return;
     setExporting(true);
     try {
-      await onExport();
-    } catch {
-      toast.error("Could not export. Please try again.");
+      const params = {
+        ...(exportParams ?? state.params),
+        ...(ids ? { ids: ids.join(",") } : {}),
+      };
+      await downloadServerCsv(exportPath, params);
+    } catch (error) {
+      toast.error(error instanceof ApiError ? error.message : "Could not export. Please try again.");
     } finally {
       setExporting(false);
     }
@@ -258,17 +285,17 @@ export function DataTable<T>({
   const showEmpty = rows !== undefined && total === 0;
 
   return (
-    <div className="overflow-hidden rounded-lg border bg-card">
-      {/* Toolbar: search, filter/sort/columns on the left; page actions on the right. */}
-      <div className="flex flex-wrap items-center gap-2 border-b p-3">
+    <div className="grid min-w-0 gap-3">
+      {/* Toolbar, above the table: search and filter/sort/columns on the left, page actions on the right. */}
+      <div className="flex flex-wrap items-center gap-2">
         <SearchInput
           label={searchLabel}
           placeholder={searchPlaceholder}
           value={state.filters.q ?? ""}
           onChange={(q) => state.setFilters({ q })}
-          className="w-full border-transparent bg-muted shadow-none sm:w-72"
+          className="w-full bg-card sm:w-72 lg:w-80 xl:w-96"
         />
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center gap-2">
           <Popover
             onOpenChange={(open) => {
               if (open) pickFilterColumn(activeColumnFilters[0]?.column.id ?? filterable[0]?.id ?? "");
@@ -307,7 +334,10 @@ export function DataTable<T>({
               {filterable.length > 0 ? (
                 <div className="grid gap-2.5 border-t pt-3">
                   <Select
-                    items={filterable.map((column) => ({ value: column.id, label: column.header }))}
+                    items={filterable.map((column) => ({
+                      value: column.id,
+                      label: column.header,
+                    }))}
                     value={filterColumn}
                     onValueChange={(value) => pickFilterColumn(String(value ?? ""))}
                   >
@@ -361,7 +391,10 @@ export function DataTable<T>({
                           state.setFilters(
                             dir === "desc"
                               ? { sort: "", dir: "" }
-                              : { sort: column.id, dir: dir === "asc" ? "desc" : "asc" },
+                              : {
+                                  sort: column.id,
+                                  dir: dir === "asc" ? "desc" : "asc",
+                                },
                           )
                         }
                       >
@@ -426,16 +459,10 @@ export function DataTable<T>({
           </DropdownMenu>
         </div>
         {toolbarStart}
-        {anyFilter ? (
-          <Button variant="ghost" size="sm" onClick={clearAll} className="text-muted-foreground">
-            <X aria-hidden />
-            Reset
-          </Button>
-        ) : null}
-        <div className="ml-auto flex items-center gap-2">
-          {onExport ? (
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          {exportPath ? (
             <Button
-              variant="secondary"
+              variant="outline"
               onClick={() => void runExport()}
               disabled={exporting || total === 0}
               aria-label="Export"
@@ -449,155 +476,177 @@ export function DataTable<T>({
         </div>
       </div>
 
-      {error && !rows ? (
-        <ErrorState title="Could not load this list" error={error} onRetry={onRetry} />
-      ) : showEmpty && isEmpty ? (
-        <EmptyState {...empty} />
-      ) : showEmpty ? (
-        <EmptyState
-          title="No results match"
-          description="Try another search, or clear the filters."
-          action={
-            <Button variant="outline" size="sm" onClick={clearAll}>
-              Clear filters
-            </Button>
-          }
-        />
-      ) : (
-        <Table
-          className={cn("text-[13px] transition-opacity", isPlaceholderData && "opacity-60")}
-          aria-busy={isFetching}
-        >
-          <TableHeader className="bg-transparent">
-            <TableRow className="hover:bg-transparent">
-              {selectable ? (
-                <TableHead className="w-10 pr-0">
-                  <Checkbox
-                    aria-label="Select all rows on this page"
-                    checked={pageRows.length > 0 && pageSelected === pageRows.length}
-                    indeterminate={pageSelected > 0 && pageSelected < pageRows.length}
-                    onCheckedChange={(checked) => togglePage(checked === true)}
-                    disabled={pageRows.length === 0}
-                  />
-                </TableHead>
-              ) : null}
-              {visible.map((column) => (
-                <TableHead
-                  key={column.id}
-                  className={cn(column.align === "right" && "text-right", column.className)}
-                  aria-sort={
-                    state.sort?.id === column.id
-                      ? state.sort.dir === "asc"
-                        ? "ascending"
-                        : "descending"
-                      : column.sortable
-                        ? "none"
-                        : undefined
-                  }
-                >
-                  <ColumnHeader
-                    column={column}
-                    values={state.filters}
-                    sort={state.sort}
-                    onSort={(dir) => state.setFilters(dir ? { sort: column.id, dir } : { sort: "", dir: "" })}
-                    onFilter={(patch) => state.setFilters(patch)}
-                  />
-                </TableHead>
-              ))}
-              {rowActions ? (
-                <TableHead className="w-12">
-                  <span className="sr-only">Actions</span>
-                </TableHead>
-              ) : null}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {!rows ? (
-              <SkeletonRows
-                rows={Math.min(state.pageSize, 10)}
-                columns={[
-                  ...(selectable ? [{ className: "w-10 pr-0", width: "size-4" }] : []),
-                  ...visible.map((column) => ({
-                    ...column.skeleton,
-                    className: column.className,
-                    align: column.align,
-                  })),
-                  ...(rowActions ? [{ className: "w-12", align: "right" as const, width: "w-6" }] : []),
-                ]}
-              />
-            ) : (
-              rows.map((row) => {
-                const key = rowId(row);
-                const isSelected = selected.has(key);
-                return (
-                  <TableRow
-                    key={key}
-                    data-state={isSelected ? "selected" : undefined}
-                    className={cn(onRowClick && "cursor-pointer")}
-                    onClick={onRowClick ? () => onRowClick(row) : undefined}
-                  >
-                    {selectable ? (
-                      <TableCell className="w-10 pr-0" onClick={(event) => event.stopPropagation()}>
-                        <Checkbox
-                          aria-label="Select row"
-                          checked={isSelected}
-                          onCheckedChange={(checked) => toggleRow(row, checked === true)}
-                        />
-                      </TableCell>
-                    ) : null}
-                    {visible.map((column) => (
-                      <TableCell
-                        key={column.id}
-                        className={cn(
-                          "py-2.5",
-                          column.align === "right" && "text-right tabular-nums",
-                          column.className,
-                        )}
-                      >
-                        {column.cell(row)}
-                      </TableCell>
-                    ))}
-                    {rowActions ? (
-                      <TableCell className="w-12 py-2.5 text-right" onClick={(event) => event.stopPropagation()}>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger
-                            render={<Button variant="ghost" size="icon-sm" aria-label="Row actions" />}
-                          >
-                            <MoreHorizontal aria-hidden />
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="min-w-44">
-                            {rowActions(row)}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </TableCell>
-                    ) : null}
-                  </TableRow>
-                );
-              })
-            )}
-          </TableBody>
-          {rows && footer ? (
-            <TableFooter>
-              <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={colSpan} className="py-2.5">
-                  {footer(rows)}
-                </TableCell>
-              </TableRow>
-            </TableFooter>
+      {anyFilter ? (
+        <div className="flex flex-wrap items-center gap-1.5" aria-label="Active filters">
+          {state.filters.q ? (
+            <FilterChip label="Search" value={state.filters.q} onClear={() => state.setFilters({ q: "" })} />
           ) : null}
-        </Table>
-      )}
+          {extraFilters.map((extra) => (
+            <FilterChip key={extra.label} label={extra.label} value={extra.value} onClear={extra.onClear} />
+          ))}
+          {activeColumnFilters.map(({ column, text }) => (
+            <FilterChip key={column.id} label={column.header} value={text} onClear={() => clearColumn(column)} />
+          ))}
+          <Button variant="ghost" size="xs" onClick={clearAll} className="text-muted-foreground">
+            <X aria-hidden />
+            Clear all
+          </Button>
+          {total !== undefined ? (
+            <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+              {total.toLocaleString("en-IN")} {total === 1 ? "result" : "results"}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs">
+        {error && !rows ? (
+          <ErrorState title="Could not load this list" error={error} onRetry={onRetry} />
+        ) : showEmpty && isEmpty ? (
+          <EmptyState {...empty} />
+        ) : showEmpty ? (
+          <EmptyState
+            title="No results match"
+            description="Try another search, or clear the filters."
+            action={
+              <Button variant="outline" size="sm" onClick={clearAll}>
+                Clear filters
+              </Button>
+            }
+          />
+        ) : (
+          <Table
+            className={cn("text-[13px] transition-opacity", isPlaceholderData && "opacity-60")}
+            aria-busy={isFetching}
+          >
+            <TableHeader className="bg-muted/40">
+              <TableRow className="hover:bg-transparent">
+                {selectable ? (
+                  <TableHead className="w-10 pr-0">
+                    <Checkbox
+                      aria-label="Select all rows on this page"
+                      checked={pageRows.length > 0 && pageSelected === pageRows.length}
+                      indeterminate={pageSelected > 0 && pageSelected < pageRows.length}
+                      onCheckedChange={(checked) => togglePage(checked === true)}
+                      disabled={pageRows.length === 0}
+                    />
+                  </TableHead>
+                ) : null}
+                {visible.map((column) => (
+                  <TableHead
+                    key={column.id}
+                    className={cn(column.align === "right" && "text-right", column.className)}
+                    aria-sort={
+                      state.sort?.id === column.id
+                        ? state.sort.dir === "asc"
+                          ? "ascending"
+                          : "descending"
+                        : column.sortable
+                          ? "none"
+                          : undefined
+                    }
+                  >
+                    <ColumnHeader
+                      column={column}
+                      values={state.filters}
+                      sort={state.sort}
+                      onSort={(dir) => state.setFilters(dir ? { sort: column.id, dir } : { sort: "", dir: "" })}
+                      onFilter={(patch) => state.setFilters(patch)}
+                    />
+                  </TableHead>
+                ))}
+                {rowActions ? (
+                  <TableHead className="w-12">
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
+                ) : null}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {!rows ? (
+                <SkeletonRows
+                  rows={Math.min(state.pageSize, 10)}
+                  columns={[
+                    ...(selectable ? [{ className: "w-10 pr-0", width: "size-4" }] : []),
+                    ...visible.map((column) => ({
+                      ...column.skeleton,
+                      className: column.className,
+                      align: column.align,
+                    })),
+                    ...(rowActions
+                      ? [
+                          {
+                            className: "w-12",
+                            align: "right" as const,
+                            width: "w-6",
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
+              ) : (
+                rows.map((row) => {
+                  const key = rowId(row);
+                  const isSelected = selected.has(key);
+                  return (
+                    <TableRow
+                      key={key}
+                      data-state={isSelected ? "selected" : undefined}
+                      className={cn(onRowClick && "cursor-pointer")}
+                      onClick={onRowClick ? () => onRowClick(row) : undefined}
+                    >
+                      {selectable ? (
+                        <TableCell className="w-10 pr-0" onClick={(event) => event.stopPropagation()}>
+                          <Checkbox
+                            aria-label="Select row"
+                            checked={isSelected}
+                            onCheckedChange={(checked) => toggleRow(row, checked === true)}
+                          />
+                        </TableCell>
+                      ) : null}
+                      {visible.map((column) => (
+                        <TableCell
+                          key={column.id}
+                          className={cn(
+                            "py-2.5",
+                            column.align === "right" && "text-right tabular-nums",
+                            column.className,
+                          )}
+                        >
+                          {column.cell(row)}
+                        </TableCell>
+                      ))}
+                      {rowActions ? (
+                        <TableCell className="w-12 py-2.5 text-right" onClick={(event) => event.stopPropagation()}>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger
+                              render={<Button variant="ghost" size="icon-sm" aria-label="Row actions" />}
+                            >
+                              <MoreHorizontal aria-hidden />
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="min-w-44">
+                              {rowActions(row)}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </TableCell>
+                      ) : null}
+                    </TableRow>
+                  );
+                })
+              )}
+            </TableBody>
+          </Table>
+        )}
+      </div>
 
       {rows && total ? (
-        <div className="border-t px-3 py-2.5">
-          <ListPagination
-            page={state.page}
-            pageSize={state.pageSize}
-            total={total}
-            onPageChange={state.setPage}
-            onPageSizeChange={state.setPageSize}
-          />
-        </div>
+        <ListPagination
+          page={state.page}
+          pageSize={state.pageSize}
+          total={total}
+          onPageChange={state.setPage}
+          onPageSizeChange={state.setPageSize}
+        />
       ) : null}
 
       {selectable && selected.size > 0 ? (
@@ -610,10 +659,10 @@ export function DataTable<T>({
             Selected: {selected.size}
           </span>
           <span aria-hidden className="h-5 w-px bg-background/25" />
-          {columns.some((column) => column.csv) ? (
-            <Button variant="ghost" size="sm" onClick={exportSelected}>
+          {exportPath ? (
+            <Button variant="ghost" size="sm" disabled={exporting} onClick={() => void runExport([...selected.keys()])}>
               <Download aria-hidden />
-              Export
+              {exporting ? "Exporting…" : "Export selected"}
             </Button>
           ) : null}
           {bulkActions?.([...selected.values()], clearSelection)}
