@@ -1,5 +1,6 @@
 export type FabricUnit = "KG" | "METER";
-export type MovementType = "PURCHASE_IN" | "PURCHASE_REVERSAL" | "ADJUSTMENT_IN" | "ADJUSTMENT_OUT";
+export type MovementType =
+  "PURCHASE_IN" | "PURCHASE_REVERSAL" | "ADJUSTMENT_IN" | "ADJUSTMENT_OUT" | "CUTTING_ISSUE" | "CUTTING_RETURN";
 
 export interface Fabric {
   id: string;
@@ -10,7 +11,8 @@ export interface Fabric {
   description: string | null;
   balance: number;
   avgRate: number | null;
-  stockValue: number;
+  /** Null, like rates and amounts below, for users without costing.view. */
+  stockValue: number | null;
   movementCount: number;
   createdAt: string;
 }
@@ -22,6 +24,8 @@ export interface FabricOption {
   name: string;
   unit: FabricUnit;
   balance: number;
+  lowStockThreshold: number | null;
+  description: string | null;
 }
 
 /** Query params for the list endpoint: search, column filters (see components/data-table), page. */
@@ -30,11 +34,11 @@ export type FabricFilters = Record<string, string | number | undefined>;
 export interface FabricPage {
   fabrics: Fabric[];
   total: number;
-  summary: { stockValue: number; fabrics: number; inStock: number; reorder: number };
+  summary: { stockValue: number | null; fabrics: number; inStock: number; reorder: number };
 }
 
-export interface FabricInput {
-  code: string;
+/** Fixing a fabric (PUT /fabrics/:id). The code is generated and never edited. */
+export interface FabricUpdateInput {
   name: string;
   unit: FabricUnit;
   lowStockThreshold: number | null;
@@ -54,27 +58,40 @@ export interface Inward {
   fabric: FabricRef;
   inwardDate: string;
   quantity: number;
-  rate: number;
-  amount: number;
+  rate: number | null;
+  amount: number | null;
   supplier: string | null;
   invoiceRef: string | null;
-  color: string | null;
-  rollRef: string | null;
   notes: string | null;
+  /** PENDING: fabric received, bill (rate) still to come. */
+  billStatus: "PENDING" | "BILLED";
+  billed: { at: string; by: string | null } | null;
   createdBy: string | null;
   createdAt: string;
   reversal: { at: string; by: string | null; reason: string } | null;
 }
 
-export interface InwardInput {
-  fabricId: string;
-  inwardDate: string;
-  quantity: number;
+/** The bill of fabric received before it (POST /fabrics/inwards/:id/bill). */
+export interface BillInput {
   rate: number;
   supplier: string | null;
   invoiceRef: string | null;
-  color: string | null;
-  rollRef: string | null;
+  notes: string | null;
+}
+
+/** A purchase names its fabric; an unknown name creates it (see POST /fabrics/inwards). */
+export interface InwardInput {
+  fabricName: string;
+  unit: FabricUnit;
+  lowStockThreshold: number | null;
+  description: string | null;
+  inwardDate: string;
+  quantity: number;
+  /** True when the bill has not come yet: rate is null and is added later. */
+  billPending: boolean;
+  rate: number | null;
+  supplier: string | null;
+  invoiceRef: string | null;
   notes: string | null;
 }
 
@@ -84,7 +101,9 @@ export type InwardFilters = Record<string, string | number | undefined>;
 export interface InwardPage {
   inwards: Inward[];
   total: number;
-  totalAmount: number;
+  totalAmount: number | null;
+  /** Posted purchases still waiting for their bill. */
+  billsPending: number;
   totalQuantity: Partial<Record<FabricUnit, number>>;
 }
 
@@ -96,8 +115,6 @@ export interface Movement {
   qtyIn: number;
   qtyOut: number;
   balance: number;
-  color: string | null;
-  rollRef: string | null;
   reason: string | null;
   inward: { id: string; number: number; invoiceRef: string | null; supplier: string | null } | null;
   createdBy: string | null;

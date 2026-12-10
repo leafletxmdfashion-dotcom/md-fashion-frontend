@@ -3,12 +3,12 @@
 import {
   ArrowDown,
   ArrowUp,
+  CalendarDays,
   CornerDownLeft,
   Layers,
   LogOut,
   Moon,
   PackagePlus,
-  Plus,
   Search,
   ShieldCheck,
   Sun,
@@ -21,10 +21,10 @@ import { useEffect, useId, useMemo, useState } from "react";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
+import { useChooseCalendar } from "@/features/auth/components/calendar-choice";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { useLogout } from "@/features/auth/hooks/use-logout";
 import { hasPermission } from "@/features/auth/lib/permissions";
-import { FabricFormDialog } from "@/features/fabric/components/fabric-form-dialog";
 import { InwardFormDialog } from "@/features/fabric/components/inward-form-dialog";
 import { useFabricOptions } from "@/features/fabric/hooks/use-fabric";
 import { formatQty } from "@/features/fabric/lib/format";
@@ -70,10 +70,11 @@ export function CommandMenu({ groups }: { groups: NavGroup[] }) {
   const { data: user } = useCurrentUser();
   const { resolvedTheme, setTheme } = useTheme();
   const { mutate: logout } = useLogout();
+  const { calendar, choose: chooseCalendar } = useChooseCalendar();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const [dialog, setDialog] = useState<{ kind: "purchase" | "fabric"; key: number } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: "purchase"; key: number } | null>(null);
   const listId = useId();
   // Rendered client-side only (the shell waits for the session), so navigator is safe here.
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K";
@@ -98,22 +99,11 @@ export function CommandMenu({ groups }: { groups: NavGroup[] }) {
       list.push({
         id: "action:purchase",
         group: "Actions",
-        label: "Record fabric purchase",
+        label: "Add fabric purchase",
         hint: "Purchase / Inward",
         icon: PackagePlus,
-        keywords: "inward buy new",
+        keywords: "inward buy new fabric record create",
         run: () => setDialog({ kind: "purchase", key: Date.now() }),
-      });
-    }
-    if (hasPermission(user, "fabric.manage")) {
-      list.push({
-        id: "action:fabric",
-        group: "Actions",
-        label: "Add new fabric",
-        hint: "Fabric Master",
-        icon: Plus,
-        keywords: "create fabric master",
-        run: () => setDialog({ kind: "fabric", key: Date.now() }),
       });
     }
     const dark = resolvedTheme === "dark";
@@ -124,6 +114,15 @@ export function CommandMenu({ groups }: { groups: NavGroup[] }) {
       icon: dark ? Sun : Moon,
       keywords: "theme appearance mode",
       run: () => setTheme(dark ? "light" : "dark"),
+    });
+    const bs = calendar === "BS";
+    list.push({
+      id: "action:calendar",
+      group: "Actions",
+      label: bs ? "Show dates in English (AD)" : "Show dates in Nepali (BS)",
+      icon: CalendarDays,
+      keywords: "calendar date nepali bikram sambat bs ad english miti",
+      run: () => chooseCalendar(bs ? "AD" : "BS"),
     });
 
     for (const group of groups) {
@@ -145,7 +144,7 @@ export function CommandMenu({ groups }: { groups: NavGroup[] }) {
         id: `fabric:${fabric.id}`,
         group: "Fabrics",
         label: fabric.name,
-        hint: `${fabric.code} · ${formatQty(fabric.balance, fabric.unit)}`,
+        hint: formatQty(fabric.balance, fabric.unit),
         icon: Layers,
         keywords: fabric.code,
         run: navigate(`/fabric/ledger?fabric=${fabric.id}`),
@@ -172,7 +171,7 @@ export function CommandMenu({ groups }: { groups: NavGroup[] }) {
       { id: "logout", group: "Account", label: "Log out", icon: LogOut, keywords: "sign out", run: () => logout() },
     );
     return list;
-  }, [groups, fabrics.data, user, resolvedTheme, setTheme, router, setOpenMobile, logout]);
+  }, [groups, fabrics.data, user, resolvedTheme, setTheme, router, setOpenMobile, logout, calendar, chooseCalendar]);
 
   const q = query.trim().toLowerCase();
   const results = useMemo(() => {
@@ -199,7 +198,8 @@ export function CommandMenu({ groups }: { groups: NavGroup[] }) {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) {
+      // Autofill sends keydown events with no key.
+      if (event.key?.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
         setOpen((value) => !value);
       }
@@ -243,7 +243,8 @@ export function CommandMenu({ groups }: { groups: NavGroup[] }) {
             variant="outline"
             tooltip={`Search (${shortcut})`}
             onClick={() => setOpen(true)}
-            className="h-9 gap-2.5 bg-sidebar px-2.5 text-muted-foreground shadow-[0_0_0_1px_var(--sidebar-border)] hover:text-foreground"
+            // Styled like the app's inputs (card surface, input-coloured edge) so it reads as a search field against the sidebar.
+            className="h-9 gap-3 bg-card px-[11px] text-muted-foreground shadow-[0_0_0_1px_var(--input)] hover:bg-card hover:text-foreground hover:shadow-[0_0_0_1px_var(--ring)] dark:bg-input/30 dark:hover:bg-input/40"
           >
             <Search />
             <span className="flex-1">Search…</span>
@@ -365,9 +366,6 @@ export function CommandMenu({ groups }: { groups: NavGroup[] }) {
 
       {dialog?.kind === "purchase" ? (
         <InwardFormDialog key={dialog.key} open onOpenChange={(next) => (next ? undefined : setDialog(null))} />
-      ) : null}
-      {dialog?.kind === "fabric" ? (
-        <FabricFormDialog key={dialog.key} open onOpenChange={(next) => (next ? undefined : setDialog(null))} />
       ) : null}
     </>
   );

@@ -3,6 +3,7 @@
 import { Section } from "@/components/page-header";
 
 import { useCurrentUser } from "../hooks/use-current-user";
+import { CalendarChoice } from "./calendar-choice";
 import { ProfileForm } from "./profile-form";
 
 export function AccountProfile() {
@@ -13,6 +14,9 @@ export function AccountProfile() {
     <>
       <Section title="Profile" description="How you appear to the rest of your team.">
         <ProfileForm user={user} />
+      </Section>
+      <Section title="Calendar" description="Show and enter dates in the Nepali (Bikram Sambat) or English calendar.">
+        <CalendarChoice />
       </Section>
       <Section title="Role" description="Assigned by an administrator. It decides what you can see and change.">
         <div className="grid max-w-sm gap-1">

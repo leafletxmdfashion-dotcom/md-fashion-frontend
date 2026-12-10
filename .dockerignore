@@ -1,0 +1,18 @@
+# Allowlist: only what `next build` needs reaches the build context (never .env).
+*
+!package.json
+!package-lock.json
+!next.config.ts
+!tsconfig.json
+!proxy.ts
+!app
+!components
+!config
+!features
+!hooks
+!lib
+!public
+!types
+# Unit tests run in CI, not in the image build.
+**/*.test.ts
+**/*.test.tsx

@@ -20,7 +20,6 @@
   --color-sidebar: var(--sidebar);
   --color-sidebar-active: var(--sidebar-active);
   --color-sidebar-active-foreground: var(--sidebar-active-foreground);
-  --color-sidebar-active-mark: var(--sidebar-active-mark);
   --color-chart-5: var(--chart-5);
   --color-chart-4: var(--chart-4);
   --color-chart-3: var(--chart-3);
@@ -110,6 +109,14 @@
   --chart-3: #21796c;
   --chart-4: #356ba6;
   --chart-5: #8755a3;
+  /* Data-viz series: a CVD-validated categorical order (dataviz palette; adjacent pairs pass
+     in both modes). Use in this order, never cycled; --viz-seq for single-measure bars. */
+  --viz-1: #2a78d6;
+  --viz-2: #eb6834;
+  --viz-3: #1baf7a;
+  --viz-4: #eda100;
+  --viz-seq: #2a78d6;
+  --viz-grid: #e8eaee;
   --sidebar: #f0f1f4;
   --sidebar-foreground: #444c59;
   --sidebar-primary: #20283f;
@@ -118,7 +125,6 @@
   --sidebar-accent-foreground: #15181e;
   --sidebar-active: #e1e6ed;
   --sidebar-active-foreground: #20283f;
-  --sidebar-active-mark: #20283f;
   --sidebar-border: #dde1e7;
   --sidebar-ring: #51627b;
 }
@@ -160,6 +166,12 @@
   --chart-3: #75c7ac;
   --chart-4: #81b4ef;
   --chart-5: #c59fe5;
+  --viz-1: #3987e5;
+  --viz-2: #d95926;
+  --viz-3: #199e70;
+  --viz-4: #c98500;
+  --viz-seq: #3987e5;
+  --viz-grid: #262626;
   --sidebar: #191919;
   --sidebar-foreground: #c7c7c7;
   --sidebar-primary: #cca27a;
@@ -168,7 +180,6 @@
   --sidebar-accent-foreground: #ffffff;
   --sidebar-active: #303030;
   --sidebar-active-foreground: #ffffff;
-  --sidebar-active-mark: #cca27a;
   --sidebar-border: #343434;
   --sidebar-ring: #cca27a;
 }
@@ -209,5 +220,41 @@
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* Data-viz bars grow in from the left once; skipped for people who prefer less motion. */
+@keyframes viz-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.viz-grow {
+  transform-origin: left;
+  animation: viz-grow 700ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .viz-grow {
+    animation: none;
+  }
+}
+
+/* Printing a report: only the report, on landscape A4, without the app around it. */
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 12mm;
+  }
+
+  [data-slot="sidebar"],
+  [data-slot="sidebar-gap"],
+  [data-print="hide"] {
+    display: none !important;
+  }
+
+  body {
+    background: #fff !important;
   }
 }

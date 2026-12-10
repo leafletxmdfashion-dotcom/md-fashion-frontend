@@ -1,12 +1,13 @@
 import { api, unwrap, type ApiSuccess } from "@/lib/api-client";
 
 import type {
+  BillInput,
   AdjustmentInput,
   Fabric,
   FabricFilters,
-  FabricInput,
   FabricOption,
   FabricPage,
+  FabricUpdateInput,
   Inward,
   InwardFilters,
   InwardInput,
@@ -45,11 +46,7 @@ export const fabricApi = {
     return (await unwrap(api.get<ApiSuccess<{ fabric: Fabric }>>(`/fabrics/${id}`, { signal }))).fabric;
   },
 
-  async create(input: FabricInput): Promise<Fabric> {
-    return (await unwrap(api.post<ApiSuccess<{ fabric: Fabric }>>("/fabrics", input))).fabric;
-  },
-
-  async update({ id, ...input }: FabricInput & { id: string }): Promise<Fabric> {
+  async update({ id, ...input }: FabricUpdateInput & { id: string }): Promise<Fabric> {
     return (await unwrap(api.put<ApiSuccess<{ fabric: Fabric }>>(`/fabrics/${id}`, input))).fabric;
   },
 
@@ -68,6 +65,12 @@ export const fabricApi = {
 
   async createInward(input: InwardInput): Promise<Inward> {
     return (await unwrap(api.post<ApiSuccess<{ inward: Inward }>>("/fabrics/inwards", input))).inward;
+  },
+
+  async addBill({ id, ...input }: BillInput & { id: string }): Promise<{ inward: Inward; recostedBatches: number }> {
+    return unwrap(
+      api.post<ApiSuccess<{ inward: Inward; recostedBatches: number }>>(`/fabrics/inwards/${id}/bill`, input),
+    );
   },
 
   async reverseInward({ id, reason }: { id: string; reason: string }): Promise<Inward> {

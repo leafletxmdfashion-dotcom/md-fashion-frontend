@@ -60,8 +60,19 @@ function useFabricMutation<TInput, TResult>(mutationFn: (input: TInput) => Promi
   });
 }
 
-export const useCreateFabric = () => useFabricMutation(fabricApi.create);
 export const useUpdateFabric = () => useFabricMutation(fabricApi.update);
 export const useAdjustStock = () => useFabricMutation(fabricApi.adjust);
 export const useCreateInward = () => useFabricMutation(fabricApi.createInward);
 export const useReverseInward = () => useFabricMutation(fabricApi.reverseInward);
+/** Adding a bill can re-cost cutting done meanwhile, so production figures refresh too. */
+export function useAddBill() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: fabricApi.addBill,
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: fabricKeys.all });
+      void queryClient.invalidateQueries({ queryKey: ["production"] });
+    },
+  });
+}
