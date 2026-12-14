@@ -29,6 +29,8 @@ const SEASON_WORK: ReadonlySet<string> = new Set([
   "costing.manage",
   "rates.manage",
   "payments.manage",
+  "corrections.self",
+  "corrections.cascade",
 ]);
 
 /**

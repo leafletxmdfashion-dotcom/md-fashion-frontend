@@ -177,7 +177,7 @@ test("seasons: start, end and start again; a past season opens read-only and lis
 
   const card = page.getByRole("listitem").filter({ hasText: "Winter 2081" });
 
-  await card.getByRole("button", { name: "Open in app" }).click();
+  await card.getByRole("link", { name: "Open in app" }).click();
   await expect(page).toHaveURL(/\/dashboard\?season=winter-2081/);
   await expect(page.getByText("Viewing Winter 2081").filter({ visible: true })).toBeVisible();
   await expect(page.getByText("Showing this season’s activity and closing balances.", { exact: false })).toBeVisible();
@@ -200,7 +200,7 @@ test("seasons: start, end and start again; a past season opens read-only and lis
   await expect(page.getByRole("heading", { name: "2025", exact: true })).toBeVisible();
   await expect(card).toContainText("Cut");
   await expect(card).toContainText("Dispatched");
-  await card.getByRole("button", { name: "Season summary" }).click();
+  await card.getByRole("link", { name: "Season summary" }).click();
   await expect(page.getByRole("heading", { name: "Winter 2081", level: 1 })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Handed on to the next season" })).toBeVisible();
   // Overview first; then one area at a time from the tab strip, in the order work flows.
@@ -222,7 +222,7 @@ test("seasons: start, end and start again; a past season opens read-only and lis
 
   // The read-only banner and the season menu both lead back to a past season's summary.
   await page.goto("/dashboard?season=winter-2081");
-  await page.getByRole("button", { name: "Season summary" }).filter({ visible: true }).click();
+  await page.getByRole("link", { name: "Season summary" }).filter({ visible: true }).click();
   await expect(page.getByRole("heading", { name: "Winter 2081", level: 1 })).toBeVisible();
   await page.goto("/dashboard?season=winter-2081");
   await page.getByRole("button", { name: /Season shown: Winter 2081/ }).click();
@@ -245,9 +245,13 @@ test("seasons: start, end and start again; a past season opens read-only and lis
   // …and its ledger opens with that fabric brought forward.
   await page.goto("/fabric/ledger");
 
-  const forward = page.getByRole("region", { name: "Brought forward from Winter 2081" });
+  await page.getByRole("button", { name: /Brought forward/ }).click();
+
+  const forward = page.getByRole("dialog", { name: "Brought forward from Winter 2081" });
 
   await expect(forward.getByRole("button", { name: /E2E Season Rib/ })).toContainText("20 kg");
+  await forward.getByRole("button", { name: /E2E Season Rib/ }).click();
+  await expect(forward).toBeHidden();
 
   // End one season and start its successor today, then post work on each side of the transition.
   const addPurchase = async (fabricName: string) => {

@@ -34,7 +34,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { RowMenuItems } from "@/components/row-menu";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -853,7 +853,7 @@ function EntriesTable({ showMoney, onOpen }: { showMoney: boolean; onOpen: (id: 
           ) : null
         }
         onRowClick={(row) => onOpen(row.id)}
-        rowActions={(row) => <DropdownMenuItem onClick={() => onOpen(row.id)}>Open</DropdownMenuItem>}
+        rowActions={(row) => <RowMenuItems items={[{ group: "open", label: "Open", onSelect: () => onOpen(row.id) }]} />}
       />
     </div>
   );

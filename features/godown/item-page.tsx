@@ -29,7 +29,7 @@ import { moneyText } from "@/features/production/lib/format";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { cn } from "@/lib/utils";
 
-import { AdjustDialog, DispatchDialog, MovementsTable } from "./godown-page";
+import { DispatchDialog, MovementsTable } from "./godown-page";
 import { ImportDialog } from "./imports";
 import { useFinishedLots, useStockItem, type FinishedLot, type LotStage, type StockItem } from "./godown.api";
 
@@ -213,7 +213,7 @@ export function GodownItemPage() {
   const item = useStockItem(articleId);
   const { filters, setFilters } = useUrlFilters(["view"]);
   const tab = (TABS as readonly string[]).includes(filters.view ?? "") ? filters.view! : "lots";
-  const [dialog, setDialog] = useState<{ kind: "dispatch" | "adjust" | "import"; key: number } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: "dispatch" | "import"; key: number } | null>(null);
   const canManage = hasPermission(user, "godown.manage");
   const canImport = hasPermission(user, "godown.import");
   const data = item.data;
@@ -240,15 +240,10 @@ export function GodownItemPage() {
               </Button>
             ) : null}
             {canManage && data ? (
-              <>
-                <Button variant="outline" onClick={() => setDialog({ kind: "adjust", key: Date.now() })}>
-                  Correct a count
-                </Button>
-                <Button disabled={data.balance === 0} onClick={() => setDialog({ kind: "dispatch", key: Date.now() })}>
-                  <Truck aria-hidden />
-                  Dispatch
-                </Button>
-              </>
+              <Button disabled={data.balance === 0} onClick={() => setDialog({ kind: "dispatch", key: Date.now() })}>
+                <Truck aria-hidden />
+                Dispatch
+              </Button>
             ) : null}
           </>
         }
@@ -347,9 +342,6 @@ export function GodownItemPage() {
 
         {dialog?.kind === "dispatch" ? (
           <DispatchDialog key={dialog.key} articleId={articleId} onOpenChange={close} />
-        ) : null}
-        {dialog?.kind === "adjust" ? (
-          <AdjustDialog key={dialog.key} articleId={articleId} onOpenChange={close} />
         ) : null}
         {dialog?.kind === "import" && data ? (
           <ImportDialog

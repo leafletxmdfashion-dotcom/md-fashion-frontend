@@ -247,7 +247,7 @@ export function useFlowMutation<TInput, TResult>(mutationFn: (input: TInput) => 
   return useMutation({
     mutationFn,
     onSettled: () => {
-      for (const key of ["packing", "godown", "payments", "stitching", "production"]) {
+      for (const key of ["packing", "godown", "payments", "stitching", "production", "history", "corrections"]) {
         void queryClient.invalidateQueries({ queryKey: [key] });
       }
     },

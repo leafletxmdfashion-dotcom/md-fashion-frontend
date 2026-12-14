@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 
 import type { NavGroup } from "@/types/navigation";
 
-import { filterNavigation, hasPermission } from "./permissions";
+import type { Permission } from "../types/auth.types";
+
+import { canCorrect, filterNavigation, hasPermission } from "./permissions";
 
 const groups: NavGroup[] = [
   {
@@ -95,5 +97,22 @@ describe("hasPermission", () => {
   it("is false for a signed-out user", () => {
     expect(hasPermission(null, "users.view")).toBe(false);
     expect(hasPermission({ permissions: ["users.view"] }, "users.view")).toBe(true);
+  });
+});
+
+describe("canCorrect", () => {
+  const user = (permissions: Permission[]) => ({ id: "me", permissions });
+
+  it("lets the area's Edit & delete permission fix anyone's entry", () => {
+    expect(canCorrect(user(["fabric.reverse"]), "fabric.reverse", { createdById: "other" })).toBe(true);
+  });
+
+  it("lets Fix own entries fix only the person's own entries, never money", () => {
+    const self = user(["corrections.self"]);
+
+    expect(canCorrect(self, "fabric.reverse", { createdById: "me" })).toBe(true);
+    expect(canCorrect(self, "fabric.reverse", { createdById: "other" })).toBe(false);
+    expect(canCorrect(self, "payments.manage", { createdById: "me" }, { money: true })).toBe(false);
+    expect(canCorrect(undefined, "fabric.reverse", { createdById: "me" })).toBe(false);
   });
 });

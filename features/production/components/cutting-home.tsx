@@ -1,13 +1,13 @@
 "use client";
 
-import { Layers, Plus, Scissors, Timer } from "lucide-react";
+import { Calculator, Layers, Plus, Scissors, Shirt, Timer } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { DataTable, useDataTableState, type DataColumn } from "@/components/data-table/data-table";
 import { StatCard, StatCardSkeleton } from "@/components/stat-card";
 import { StatusChip } from "@/components/status-chip";
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { RowMenuItems } from "@/components/row-menu";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate } from "@/features/fabric/lib/format";
@@ -202,6 +202,8 @@ function Stats() {
 /** The Cutting page: figures, then every cutting with its lot. */
 export function CuttingHome() {
   const router = useRouter();
+  const { data: user } = useCurrentUser();
+  const canCost = hasPermission(user, "costing.view");
   const table = useDataTableState(BATCH_COLUMNS);
   const list = useBatches({ ...table.params, page: table.page, pageSize: table.pageSize });
   const data = list.data;
@@ -237,7 +239,24 @@ export function CuttingHome() {
           }}
           onRowClick={(batch) => router.push(`/cutting/${batch.id}`)}
           rowActions={(batch) => (
-            <DropdownMenuItem render={<Link href={`/cutting/${batch.id}`} />}>Open cutting</DropdownMenuItem>
+            <RowMenuItems
+              items={[
+                { group: "open", label: `Open cutting ${cutNumber(batch.number)}`, href: `/cutting/${batch.id}` },
+                {
+                  group: "goto",
+                  label: `Pieces of ${batch.lot.lotNumber} in stitching`,
+                  icon: Shirt,
+                  href: `/stitching?lotId=${batch.lot.id}`,
+                },
+                {
+                  group: "goto",
+                  label: `Cost sheet of ${batch.lot.lotNumber}`,
+                  icon: Calculator,
+                  href: `/costing/${batch.lot.id}`,
+                  hidden: !canCost,
+                },
+              ]}
+            />
           )}
         />
       </div>

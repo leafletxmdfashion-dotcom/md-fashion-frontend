@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2 } from "lucide-react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 
 import { Field, fieldProps } from "@/components/form/field";
@@ -13,7 +13,8 @@ import { applyServerError } from "@/lib/form-errors";
 
 import { useChangePassword } from "../hooks/use-change-password";
 import { useCurrentUser } from "../hooks/use-current-user";
-import { changePasswordSchema, PASSWORD_MIN_LENGTH, type ChangePasswordValues } from "../schemas/auth.schema";
+import { changePasswordSchema, type ChangePasswordValues } from "../schemas/auth.schema";
+import { PasswordChecklist } from "./password-checklist";
 
 export function ChangePasswordForm() {
   const { data: user } = useCurrentUser();
@@ -26,6 +27,7 @@ export function ChangePasswordForm() {
       confirmPassword: "",
     },
   });
+  const newPassword = useWatch({ control: form.control, name: "newPassword" });
   const { errors, isSubmitting } = form.formState;
 
   const onSubmit = form.handleSubmit(async (values) => {
@@ -60,17 +62,13 @@ export function ChangePasswordForm() {
           {...form.register("currentPassword")}
         />
       </Field>
-      <Field
-        id="newPassword"
-        label="New password"
-        error={errors.newPassword?.message}
-        description={`At least ${PASSWORD_MIN_LENGTH} characters. A passphrase works well.`}
-      >
+      <Field id="newPassword" label="New password" error={errors.newPassword?.message}>
         <PasswordInput
-          {...fieldProps("newPassword", errors.newPassword?.message, "hint")}
+          {...fieldProps("newPassword", errors.newPassword?.message)}
           autoComplete="new-password"
           {...form.register("newPassword")}
         />
+        <PasswordChecklist password={newPassword ?? ""} />
       </Field>
       <Field id="confirmPassword" label="Confirm new password" error={errors.confirmPassword?.message}>
         <PasswordInput

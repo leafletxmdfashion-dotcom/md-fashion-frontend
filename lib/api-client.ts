@@ -16,11 +16,20 @@ export type ApiErrorCode =
   | "CSRF_INVALID"
   | "NOT_FOUND"
   | "CONFLICT"
+  | "BLOCKED"
   | "LAST_OWNER"
   | "RATE_LIMITED"
   | "INTERNAL_ERROR"
   | "NETWORK_ERROR"
   | "UNKNOWN_ERROR";
+
+/** A record that stops an edit or delete (code BLOCKED), with where to open it. */
+export interface Blocker {
+  kind: string;
+  id: string;
+  label: string;
+  href: string;
+}
 
 export class ApiError extends Error {
   constructor(
@@ -28,6 +37,7 @@ export class ApiError extends Error {
     readonly code: ApiErrorCode,
     message: string,
     readonly details?: Record<string, string[]>,
+    readonly blockers?: Blocker[],
   ) {
     super(message);
     this.name = "ApiError";
@@ -45,6 +55,7 @@ interface ApiErrorBody {
     code: ApiErrorCode;
     message: string;
     details?: Record<string, string[]>;
+    blockers?: Blocker[];
   };
 }
 
@@ -85,12 +96,13 @@ function captureRotatedToken(headers: unknown): void {
   if (typeof value === "string" && value) csrfToken = value;
 }
 
-function toApiError(error: unknown): ApiError {
+export function toApiError(error: unknown): ApiError {
   if (error instanceof ApiError) return error;
   if (axios.isAxiosError<ApiErrorBody>(error)) {
     const body = error.response?.data;
     if (error.response && body && typeof body === "object" && body.error?.code) {
-      return new ApiError(error.response.status, body.error.code, body.error.message, body.error.details);
+      const { code, message, details, blockers } = body.error;
+      return new ApiError(error.response.status, code, message, details, blockers);
     }
     if (!error.response) {
       return new ApiError(0, "NETWORK_ERROR", "Unable to reach the server. Check your connection and try again.");

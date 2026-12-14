@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2 } from "lucide-react";
 import Link from "next/link";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 
 import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
@@ -14,7 +14,8 @@ import { applyServerError } from "@/lib/form-errors";
 
 import { useHashToken } from "../hooks/use-hash-token";
 import { useResetPassword } from "../hooks/use-reset-password";
-import { PASSWORD_MIN_LENGTH, resetPasswordSchema, type ResetPasswordValues } from "../schemas/auth.schema";
+import { resetPasswordSchema, type ResetPasswordValues } from "../schemas/auth.schema";
+import { PasswordChecklist } from "./password-checklist";
 import { AuthHeading } from "./auth-heading";
 import { AuthLoading } from "./auth-loading";
 import { InvalidLink } from "./invalid-link";
@@ -32,6 +33,7 @@ export function ResetPasswordForm() {
     resolver: zodResolver(resetPasswordSchema),
     defaultValues: { newPassword: "", confirmPassword: "" },
   });
+  const newPassword = useWatch({ control: form.control, name: "newPassword" });
   const { errors, isSubmitting } = form.formState;
 
   if (token === undefined) return <AuthLoading />;
@@ -67,18 +69,14 @@ export function ResetPasswordForm() {
       <AuthHeading title="Choose a new password" description="This will sign you out of every device." />
       <form onSubmit={onSubmit} noValidate className="grid gap-4">
         {errors.root?.server ? <FormAlert>{errors.root.server.message}</FormAlert> : null}
-        <Field
-          id="newPassword"
-          label="New password"
-          error={errors.newPassword?.message}
-          description={`At least ${PASSWORD_MIN_LENGTH} characters. A passphrase works well.`}
-        >
+        <Field id="newPassword" label="New password" error={errors.newPassword?.message}>
           <PasswordInput
-            {...fieldProps("newPassword", errors.newPassword?.message, "hint")}
+            {...fieldProps("newPassword", errors.newPassword?.message)}
             autoComplete="new-password"
             autoFocus
             {...form.register("newPassword")}
           />
+          <PasswordChecklist password={newPassword ?? ""} />
         </Field>
         <Field id="confirmPassword" label="Confirm new password" error={errors.confirmPassword?.message}>
           <PasswordInput

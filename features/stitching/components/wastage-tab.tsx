@@ -18,7 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { RowMenuItems } from "@/components/row-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
@@ -341,7 +341,9 @@ export function WastageTab({
           ) : null
         }
         onRowClick={(entry) => onOpen(entry.id)}
-        rowActions={(entry) => <DropdownMenuItem onClick={() => onOpen(entry.id)}>View {entry.code}</DropdownMenuItem>}
+        rowActions={(entry) => (
+          <RowMenuItems items={[{ group: "open", label: `View ${entry.code}`, onSelect: () => onOpen(entry.id) }]} />
+        )}
       />
       {data && data.total > 0 ? (
         <p className="text-xs text-muted-foreground">

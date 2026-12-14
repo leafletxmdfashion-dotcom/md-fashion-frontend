@@ -19,7 +19,7 @@ describe("login values", () => {
     ).toBe(true);
   });
 
-  it("needs a 12+ character password only when the admin sets it", () => {
+  it("needs a 6+ character password only when the admin sets it", () => {
     const base = {
       ...emptyLogin("9801234567"),
       roleKey: "KARIGAR",

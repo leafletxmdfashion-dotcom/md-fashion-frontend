@@ -1,9 +1,8 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Loader2, Plus, UserRound } from "lucide-react";
+import { Loader2, Plus, UserRound, Wallet } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Controller, useForm, useWatch, type UseFormReturn } from "react-hook-form";
 import { toast } from "sonner";
@@ -23,7 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { RowMenuItems } from "@/components/row-menu";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { Label } from "@/components/ui/label";
@@ -553,7 +552,6 @@ const WITHOUT_PAY = columns(false, false);
 
 function PeopleTable() {
   const { data: user } = useCurrentUser();
-  const router = useRouter();
   const canManage = hasPermission(user, "karigar.manage");
   const canSeeCost = hasPermission(user, "costing.view");
   const canSeeLedger = hasPermission(user, "payments.view");
@@ -604,16 +602,23 @@ function PeopleTable() {
         rowActions={
           canManage || canSeeLedger
             ? (karigar) => (
-                <>
-                  {canManage ? (
-                    <DropdownMenuItem onClick={() => setDialog({ karigar, key: Date.now() })}>Edit</DropdownMenuItem>
-                  ) : null}
-                  {canSeeLedger ? (
-                    <DropdownMenuItem onClick={() => router.push(`/karigar/payments?person=${karigar.id}`)}>
-                      Payments &amp; ledger
-                    </DropdownMenuItem>
-                  ) : null}
-                </>
+                <RowMenuItems
+                  items={[
+                    {
+                      group: "goto",
+                      label: "Payments & ledger",
+                      icon: Wallet,
+                      href: `/karigar/payments?person=${karigar.id}`,
+                      hidden: !canSeeLedger,
+                    },
+                    {
+                      group: "edit",
+                      label: `Edit ${karigar.name}`,
+                      onSelect: () => setDialog({ karigar, key: Date.now() }),
+                      hidden: !canManage,
+                    },
+                  ]}
+                />
               )
             : undefined
         }

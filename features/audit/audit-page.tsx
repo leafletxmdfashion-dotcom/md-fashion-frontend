@@ -36,7 +36,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Skeleton } from "@/components/ui/skeleton";
 import { RequirePermission } from "@/features/auth/components/require-permission";
 import { addDays } from "@/lib/calendar";
-import { factoryDay, formatDate, formatDateTime, formatTime, todayISO } from "@/lib/dates";
+import { formatDateTime, formatTime, relativeTime, todayISO } from "@/lib/dates";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { api, ApiError, unwrap, type ApiSuccess } from "@/lib/api-client";
 import { downloadServerCsv } from "@/lib/csv";
@@ -142,24 +142,6 @@ function daysAgo(days: number): string {
 
 /** When it happened, at the factory, in the user's calendar. */
 const fullTime = (at: string) => formatDateTime(at, { seconds: true });
-
-function relative(at: string): string {
-  const seconds = Math.round((Date.now() - new Date(at).getTime()) / 1000);
-
-  if (seconds < 45) return "just now";
-
-  const minutes = Math.round(seconds / 60);
-
-  if (minutes < 60) return `${minutes} min ago`;
-
-  const hours = Math.round(minutes / 60);
-
-  if (hours < 24) return `${hours} h ago`;
-
-  const days = Math.round(hours / 24);
-
-  return days < 7 ? `${days} d ago` : formatDate(factoryDay(at));
-}
 
 const initials = (name: string) =>
   name
@@ -293,7 +275,7 @@ function EventSheet({
               </div>
               <SheetTitle>{event.label}</SheetTitle>
               <SheetDescription>
-                {fullTime(event.at)} · {relative(event.at)}
+                {fullTime(event.at)} · {relativeTime(event.at)}
               </SheetDescription>
             </SheetHeader>
 
@@ -756,7 +738,7 @@ export function AuditPage() {
                           <tr
                             key={event.id}
                             tabIndex={0}
-                            aria-label={`${event.label}, ${relative(event.at)}`}
+                            aria-label={`${event.label}, ${relativeTime(event.at)}`}
                             className={cn(
                               "cursor-pointer align-top transition-colors outline-none hover:bg-muted/50 focus-visible:bg-muted/60",
                               event.outcome === "failure" && "bg-destructive-soft/30",
@@ -765,7 +747,7 @@ export function AuditPage() {
                             onKeyDown={(key) => (key.key === "Enter" ? setFilters({ event: event.id }) : undefined)}
                           >
                             <td className="px-4 py-2.5 whitespace-nowrap" title={fullTime(event.at)}>
-                              <p className="font-medium">{relative(event.at)}</p>
+                              <p className="font-medium">{relativeTime(event.at)}</p>
                               <p className="text-xs text-muted-foreground tabular-nums">
                                 {formatTime(event.at)}
                               </p>

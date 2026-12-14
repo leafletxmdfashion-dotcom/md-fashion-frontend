@@ -1,38 +1,46 @@
 "use client";
 
-import { Loader2, Undo2 } from "lucide-react";
+import {
+  ArrowUpRight,
+  Boxes,
+  CalendarDays,
+  Calculator,
+  Layers,
+  Loader2,
+  MoveHorizontal,
+  NotebookPen,
+  Ruler,
+  Shirt,
+  Undo2,
+  UserRound,
+  Weight,
+} from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { formatDateTime } from "@/lib/dates";
+import { ActivityPanel, DetailBanner, DetailPage } from "@/components/detail/detail-page";
+import { PanelTable } from "@/components/detail/panel-table";
+import { DetailList, DetailRow, InfoCard, InfoCards } from "@/components/detail-list";
 import { Field } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
-import { StatusChip } from "@/components/status-chip";
+import { ActionMenu } from "@/components/row-menu";
 import { Button } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate } from "@/features/fabric/lib/format";
+import { Equation, Panel, Pill } from "@/features/seasons/season-ui";
 import { useSingleSubmit } from "@/hooks/use-single-submit";
 import { ApiError } from "@/lib/api-client";
+import { formatDateTime } from "@/lib/dates";
 
 import { useReverseBatch } from "../hooks/use-production";
 import { BATCH_STATUS, cutNumber, kgText, lengthText, LOT_STATUS, moneyText } from "../lib/format";
 import type { Batch } from "../types/production.types";
-import { Figure } from "./form-parts";
 
-function Card({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
-  return (
-    // min-w-0: a grid item otherwise grows to its widest table, pushing a phone page sideways.
-    <section className="min-w-0 rounded-lg border bg-card">
-      <header className="flex items-center justify-between gap-3 border-b px-4 py-3 sm:px-5">
-        <h2 className="text-[15px] font-semibold">{title}</h2>
-        {action}
-      </header>
-      <div className="p-4 sm:p-5">{children}</div>
-    </section>
-  );
-}
+const BACK = { href: "/cutting", label: "Back to cutting" };
 
 function ReverseForm({ batch, onDone }: { batch: Batch; onDone: () => void }) {
   const reverse = useReverseBatch();
@@ -55,7 +63,7 @@ function ReverseForm({ batch, onDone }: { batch: Batch; onDone: () => void }) {
     );
 
   return (
-    <div className="grid gap-3 rounded-lg border border-destructive/30 p-4">
+    <div className="grid gap-3 rounded-xl border border-destructive/30 bg-card p-4 shadow-xs sm:p-5">
       <p className="text-[13px]">
         Reversing keeps this batch on record and posts linked reversals: consumed and wasted fabric go back to the store
         with everything still in cutting, fabric cost and the cutting master&apos;s earning are reversed, and its cut
@@ -94,197 +102,315 @@ function ReverseForm({ batch, onDone }: { batch: Batch; onDone: () => void }) {
   );
 }
 
-/** A batch that can no longer be edited (finalized or reversed), or one the user may only view. */
+/**
+ * A cutting that can no longer be edited (finalized or reversed), or one the user may only view:
+ * its key figures, what was cut and from which rolls, the fabric reconciliation, who did what.
+ */
 export function BatchView({ batch }: { batch: Batch }) {
   const { data: user } = useCurrentUser();
   const [reversing, setReversing] = useState(false);
   const canReverse = hasPermission(user, "cutting.reverse") && batch.status === "FINALIZED";
-  const sizes = [...new Set(batch.outputs.map((output) => output.sizeLabel))];
-  const colours = [...new Set(batch.outputs.map((output) => output.colourName))];
-  const repetitions = batch.marker.repetitionsPerLayer;
+  const canCost = hasPermission(user, "costing.view");
+  const number = cutNumber(batch.number);
+  const { lot, posted, costs, marker } = batch;
+  const unit = lot.fabric.unit;
+  const kg = (value: string | null | undefined) => kgText(value, unit);
+  const forStitching = batch.outputs.reduce((sum, output) => sum + output.available, 0);
 
   return (
-    <div className="grid min-w-0 gap-5">
-      <section className="rounded-lg border bg-card p-4 sm:p-5">
-        <div className="flex flex-wrap items-center gap-2">
-          <StatusChip tone={BATCH_STATUS[batch.status].tone}>{BATCH_STATUS[batch.status].label}</StatusChip>
-          <StatusChip tone={LOT_STATUS[batch.lot.status].tone}>
-            Lot {LOT_STATUS[batch.lot.status].label.toLowerCase()}
-          </StatusChip>
-        </div>
-        <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
-          <Figure label="Lot" value={<span className="font-mono">{batch.lot.lotNumber}</span>} />
-          <Figure label="Item / design" value={batch.lot.article.name} hint={batch.lot.article.code} />
-          <Figure label="Fabric" value={batch.lot.fabric.name} hint={batch.lot.fabric.code} />
-          <Figure label="Cutting master" value={batch.cuttingMaster?.name ?? "—"} />
-          <Figure label="Cutting date" value={formatDate(batch.cuttingDate)} />
-          <Figure
-            label={batch.lot.fabric.unit === "METER" ? "Pala length" : "Pala weight"}
-            value={kgText(batch.marker.activePalaKg, batch.lot.fabric.unit)}
-            hint={[
-              batch.marker.weightSource === "MEASURED" ? "Measured" : "Calculated",
-              batch.marker.palaAltValue
-                ? `also ${kgText(batch.marker.palaAltValue, batch.lot.fabric.unit === "METER" ? "KG" : "METER")}`
-                : null,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          />
-          {batch.marker.widthM ? (
-            <Figure label="Panaha" value={lengthText(batch.marker.widthM, batch.marker.widthUnit)} />
-          ) : null}
-          {batch.marker.lengthM ? (
-            <Figure label="Layer length" value={lengthText(batch.marker.lengthM, batch.marker.lengthUnit)} />
-          ) : null}
-        </dl>
-        {batch.notes ? <p className="mt-4 text-[13px] text-muted-foreground">{batch.notes}</p> : null}
-      </section>
-
-      {batch.posted ? (
-        <Card title="Material reconciliation">
-          <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
-            <Figure label="Issued" value={kgText(batch.posted.issuedKg, batch.lot.fabric.unit)} />
-            <Figure
-              label="Consumed"
-              value={kgText(batch.posted.consumedKg, batch.lot.fabric.unit)}
-              hint={`${batch.posted.pala} Pala`}
-            />
-            <Figure label="Returned" value={kgText(batch.posted.returnedKg, batch.lot.fabric.unit)} />
-            <Figure
-              label="Wastage"
-              value={kgText(batch.posted.wastageKg, batch.lot.fabric.unit)}
-              hint="Pala remainder"
-            />
-            <Figure label="Pieces" value={String(batch.posted.acceptedPieces)} />
-            {batch.costs ? (
-              <Figure
-                label="Fabric cost"
-                value={moneyText(batch.costs.fabricCost)}
-                hint={
-                  batch.costs.provisional
-                    ? "Provisional: a fabric bill is pending; re-costed when it is added"
-                    : batch.costs.earningAmount
-                      ? `Cutting labour ${moneyText(batch.costs.earningAmount)}`
-                      : "No per-job labour"
-                }
-              />
-            ) : null}
-          </dl>
-          <p className="mt-4 text-xs text-muted-foreground">
-            Finalized {formatDateTime(batch.posted.finalizedAt)}
-            {batch.posted.finalizedBy ? ` by ${batch.posted.finalizedBy}` : ""} · calculation v
-            {batch.posted.calculationVersion}
-          </p>
-        </Card>
-      ) : null}
-
-      <Card title="Thaan">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[44rem] text-sm">
-            <thead>
-              <tr className="border-b text-left text-xs text-muted-foreground">
-                <th className="pb-2 font-medium">Colour</th>
-                <th className="pb-2 font-medium">Thaan</th>
-                <th className="pb-2 text-right font-medium">Issued</th>
-                <th className="pb-2 text-right font-medium">Returned</th>
-                <th className="pb-2 text-right font-medium">Est. Pala</th>
-                <th className="pb-2 text-right font-medium">{repetitions > 1 ? "Layers / Pala" : "Pala"}</th>
-                <th className="pb-2 text-right font-medium">Consumed</th>
-                <th className="pb-2 text-right font-medium">Wastage</th>
-              </tr>
-            </thead>
-            <tbody>
-              {batch.colours.flatMap((colour) =>
-                colour.rolls.map((roll) => (
-                  <tr key={roll.id} className="border-b last:border-b-0">
-                    <td className="py-2">{colour.name}</td>
-                    <td className="py-2 font-mono text-xs">{roll.thaan}</td>
-                    <td className="py-2 text-right tabular-nums">{kgText(roll.issuedKg, batch.lot.fabric.unit)}</td>
-                    <td className="py-2 text-right tabular-nums">{kgText(roll.returnedKg, batch.lot.fabric.unit)}</td>
-                    <td className="py-2 text-right tabular-nums">{roll.estimatedPala ?? "—"}</td>
-                    <td className="py-2 text-right tabular-nums">
-                      {repetitions > 1 ? `${roll.confirmedLayers ?? "—"} / ` : ""}
-                      {roll.confirmedPala ?? "—"}
-                      {roll.note ? <span className="block text-xs text-muted-foreground">{roll.note}</span> : null}
-                    </td>
-                    <td className="py-2 text-right tabular-nums">{kgText(roll.consumedKg, batch.lot.fabric.unit)}</td>
-                    <td className="py-2 text-right tabular-nums">{kgText(roll.wastageKg, batch.lot.fabric.unit)}</td>
-                  </tr>
-                )),
-              )}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-
-      {batch.outputs.length > 0 ? (
-        <Card title="Cut pieces by colour and size">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[28rem] text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs text-muted-foreground">
-                  <th className="pb-2 font-medium">Colour</th>
-                  {sizes.map((size) => (
-                    <th key={size} className="pb-2 text-right font-medium">
-                      {size}
-                    </th>
-                  ))}
-                  <th className="pb-2 text-right font-medium">Total</th>
-                  <th className="pb-2 text-right font-medium">For stitching</th>
-                </tr>
-              </thead>
-              <tbody>
-                {colours.map((colour) => {
-                  const rows = batch.outputs.filter((output) => output.colourName === colour);
-
-                  return (
-                    <tr key={colour} className="border-b last:border-b-0">
-                      <td className="py-2 font-medium">{colour}</td>
-                      {sizes.map((size) => {
-                        const output = rows.find((row) => row.sizeLabel === size);
-
-                        return (
-                          <td key={size} className="py-2 text-right tabular-nums">
-                            {output?.accepted ?? 0}
-                          </td>
-                        );
-                      })}
-                      <td className="py-2 text-right font-semibold tabular-nums">
-                        {rows.reduce((sum, row) => sum + row.accepted, 0)}
-                      </td>
-                      <td className="py-2 text-right tabular-nums">
-                        {rows.reduce((sum, row) => sum + row.available, 0)}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      ) : null}
-
-      {batch.reversal ? (
-        <Card title="Reversal">
-          <p className="text-[13px]">{batch.reversal.reason}</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {batch.reversal.by ?? "—"} · {formatDateTime(batch.reversal.at)}
-          </p>
-        </Card>
-      ) : null}
-
-      {canReverse ? (
-        reversing ? (
-          <ReverseForm batch={batch} onDone={() => setReversing(false)} />
-        ) : (
-          <div>
+    <DetailPage
+      title={number}
+      back={BACK}
+      status={
+        <>
+          <Pill tone={BATCH_STATUS[batch.status].tone}>{BATCH_STATUS[batch.status].label}</Pill>
+          <Pill tone={LOT_STATUS[lot.status].tone}>Lot {LOT_STATUS[lot.status].label.toLowerCase()}</Pill>
+        </>
+      }
+      subtitle={`Lot ${lot.lotNumber} · ${lot.article.name} · ${lot.fabric.name}`}
+      actions={
+        <>
+          {canReverse && !reversing ? (
             <Button variant="outline" onClick={() => setReversing(true)}>
               <Undo2 aria-hidden />
               Reverse cutting
             </Button>
-          </div>
-        )
+          ) : null}
+          <ActionMenu
+            label={`More actions for ${number}`}
+            items={[
+              { group: "goto", label: `Open ${lot.fabric.name}`, icon: Layers, href: `/fabric/${lot.fabric.id}` },
+              {
+                group: "goto",
+                label: `Pieces of ${lot.lotNumber} in stitching`,
+                icon: Shirt,
+                href: `/stitching?lotId=${lot.id}`,
+              },
+              {
+                group: "goto",
+                label: `Cost sheet of ${lot.lotNumber}`,
+                icon: Calculator,
+                href: `/costing/${lot.id}`,
+                hidden: !canCost,
+              },
+            ]}
+          />
+        </>
+      }
+      banner={
+        reversing ? (
+          <ReverseForm batch={batch} onDone={() => setReversing(false)} />
+        ) : batch.reversal ? (
+          <DetailBanner tone="danger" icon={Undo2} title="This cutting was reversed">
+            {formatDateTime(batch.reversal.at)}
+            {batch.reversal.by ? ` by ${batch.reversal.by}` : ""} · {batch.reversal.reason}. Its fabric went back to the
+            store and its pieces were withdrawn.
+          </DetailBanner>
+        ) : null
+      }
+      metrics={
+        posted
+          ? [
+              {
+                label: "Pieces cut",
+                value: posted.acceptedPieces.toLocaleString("en-US"),
+                hint: `${forStitching.toLocaleString("en-US")} for stitching`,
+                emphasis: true,
+              },
+              { label: "Pala", value: String(posted.pala), hint: `${kg(marker.activePalaKg)} each` },
+              { label: "Fabric used", value: kg(posted.consumedKg), hint: `of ${kg(posted.issuedKg)} issued` },
+              costs && {
+                label: "Fabric cost",
+                value: moneyText(costs.fabricCost),
+                hint: costs.provisional ? "Provisional: bill pending" : undefined,
+                tone: costs.provisional ? "warning" : "default",
+              },
+            ]
+          : undefined
+      }
+      aside={
+        <>
+          <Panel id="cutting-record" title="Record">
+            <DetailList>
+              <DetailRow label="Entered">
+                {formatDateTime(batch.createdAt)}
+                {batch.createdBy ? <span className="block text-muted-foreground">by {batch.createdBy}</span> : null}
+              </DetailRow>
+              {posted ? (
+                <DetailRow label="Finalized on">
+                  {formatDateTime(posted.finalizedAt)}
+                  {posted.finalizedBy ? (
+                    <span className="block text-muted-foreground">by {posted.finalizedBy}</span>
+                  ) : null}
+                </DetailRow>
+              ) : null}
+              {posted ? <DetailRow label="Calculation">Version {posted.calculationVersion}</DetailRow> : null}
+            </DetailList>
+          </Panel>
+          <ActivityPanel kind="cuttingBatch" id={batch.id} />
+        </>
+      }
+    >
+      <Panel id="cutting-details" title="Cutting details" description="The lot, who cut it, and how the Pala was set.">
+        <InfoCards>
+          <InfoCard icon={Boxes} label="Lot" hint={`Lot ${LOT_STATUS[lot.status].label.toLowerCase()}`}>
+            <span className="font-mono">{lot.lotNumber}</span>
+          </InfoCard>
+          <InfoCard icon={Shirt} label="Item / design" hint={<span className="font-mono">{lot.article.code}</span>}>
+            {lot.article.name}
+          </InfoCard>
+          <InfoCard icon={Layers} label="Fabric" hint={<span className="font-mono">{lot.fabric.code}</span>}>
+            <Link
+              href={`/fabric/${lot.fabric.id}`}
+              className="underline-offset-4 hover:underline"
+            >
+              {lot.fabric.name}
+              <ArrowUpRight aria-hidden className="ml-1 inline size-3.5 align-[-2px] text-muted-foreground" />
+            </Link>
+          </InfoCard>
+          <InfoCard icon={UserRound} label="Cutting master">
+            {batch.cuttingMaster?.name}
+          </InfoCard>
+          <InfoCard icon={CalendarDays} label="Cutting date">
+            {formatDate(batch.cuttingDate)}
+          </InfoCard>
+          <InfoCard
+            icon={Weight}
+            label={unit === "METER" ? "Pala length" : "Pala weight"}
+            hint={[
+              marker.weightSource === "MEASURED" ? "Measured" : "Calculated",
+              marker.palaAltValue ? `also ${kgText(marker.palaAltValue, unit === "METER" ? "KG" : "METER")}` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          >
+            {kg(marker.activePalaKg)}
+          </InfoCard>
+          {marker.widthM ? (
+            <InfoCard icon={MoveHorizontal} label="Panaha">
+              {lengthText(marker.widthM, marker.widthUnit)}
+            </InfoCard>
+          ) : null}
+          {marker.lengthM ? (
+            <InfoCard icon={Ruler} label="Layer length">
+              {lengthText(marker.lengthM, marker.lengthUnit)}
+            </InfoCard>
+          ) : null}
+          {batch.notes ? (
+            <InfoCard icon={NotebookPen} label="Notes" wide>
+              <span className="font-normal whitespace-pre-line">{batch.notes}</span>
+            </InfoCard>
+          ) : null}
+        </InfoCards>
+      </Panel>
+
+      {posted ? (
+        <Panel
+          id="cutting-reconciliation"
+          title="Material reconciliation"
+          description="Every gram issued is accounted for: back in the store, wasted, or cut into pieces."
+        >
+          <Equation
+            terms={[
+              { label: "Issued", value: kg(posted.issuedKg) },
+              { op: "−", label: "Returned to store", value: kg(posted.returnedKg) },
+              { op: "−", label: "Wastage", value: kg(posted.wastageKg) },
+            ]}
+            result={{ label: "Cut into pieces", value: kg(posted.consumedKg), hint: `${posted.pala} Pala` }}
+          />
+          {costs ? (
+            <p className="text-[13px]">
+              Fabric cost <span className="font-semibold tabular-nums">{moneyText(costs.fabricCost)}</span>
+              <span className="text-muted-foreground">
+                {" · "}
+                {costs.provisional
+                  ? "Provisional: a fabric bill is pending; re-costed when it is added"
+                  : costs.earningAmount
+                    ? `Cutting labour ${moneyText(costs.earningAmount)}`
+                    : "No per-job labour"}
+              </span>
+            </p>
+          ) : null}
+        </Panel>
       ) : null}
-    </div>
+
+      {batch.outputs.length > 0 ? <PiecesPanel batch={batch} /> : null}
+      <ThaanPanel batch={batch} />
+    </DetailPage>
+  );
+}
+
+/** Pieces cut per colour (rows) and size (columns), with what is still waiting for stitching. */
+function PiecesPanel({ batch }: { batch: Batch }) {
+  const sizes = [...new Set(batch.outputs.map((output) => output.sizeLabel))];
+  const colours = [...new Set(batch.outputs.map((output) => output.colourName))];
+  const count = (colour: string | null, size: string | null, key: "accepted" | "available") =>
+    batch.outputs
+      .filter(
+        (output) => (colour === null || output.colourName === colour) && (size === null || output.sizeLabel === size),
+      )
+      .reduce((sum, output) => sum + output[key], 0);
+
+  return (
+    <Panel id="cutting-pieces" title="Cut pieces by colour and size">
+      <PanelTable>
+        <Table className="min-w-[28rem]">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Colour</TableHead>
+              {sizes.map((size) => (
+                <TableHead key={size} className="text-right">
+                  {size}
+                </TableHead>
+              ))}
+              <TableHead className="text-right">Total</TableHead>
+              <TableHead className="text-right">For stitching</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {colours.map((colour) => (
+              <TableRow key={colour}>
+                <TableCell className="font-medium">{colour}</TableCell>
+                {sizes.map((size) => (
+                  <TableCell key={size} className="text-right tabular-nums">
+                    {count(colour, size, "accepted")}
+                  </TableCell>
+                ))}
+                <TableCell className="text-right font-semibold tabular-nums">
+                  {count(colour, null, "accepted")}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">{count(colour, null, "available")}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+          {colours.length > 1 ? (
+            <TableFooter>
+              <TableRow>
+                <TableCell className="font-semibold">Total</TableCell>
+                {sizes.map((size) => (
+                  <TableCell key={size} className="text-right font-semibold tabular-nums">
+                    {count(null, size, "accepted")}
+                  </TableCell>
+                ))}
+                <TableCell className="text-right font-semibold tabular-nums">{count(null, null, "accepted")}</TableCell>
+                <TableCell className="text-right font-semibold tabular-nums">
+                  {count(null, null, "available")}
+                </TableCell>
+              </TableRow>
+            </TableFooter>
+          ) : null}
+        </Table>
+      </PanelTable>
+    </Panel>
+  );
+}
+
+/** Each roll (Thaan) issued to this cutting: what came back, how many Pala it gave, and its wastage. */
+function ThaanPanel({ batch }: { batch: Batch }) {
+  const unit = batch.lot.fabric.unit;
+  const layered = batch.marker.repetitionsPerLayer > 1;
+  const rolls = batch.colours.flatMap((colour) => colour.rolls.map((roll) => ({ colour: colour.name, roll })));
+
+  return (
+    <Panel
+      id="cutting-thaan"
+      title="Thaan"
+      description={`${rolls.length} ${rolls.length === 1 ? "roll" : "rolls"} issued from the store for this cutting.`}
+    >
+      <PanelTable>
+        <Table className="min-w-[44rem]">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Colour</TableHead>
+              <TableHead>Thaan</TableHead>
+              <TableHead className="text-right">Issued</TableHead>
+              <TableHead className="text-right">Returned</TableHead>
+              <TableHead className="text-right">Est. Pala</TableHead>
+              <TableHead className="text-right">{layered ? "Layers / Pala" : "Pala"}</TableHead>
+              <TableHead className="text-right">Consumed</TableHead>
+              <TableHead className="text-right">Wastage</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rolls.map(({ colour, roll }) => (
+              <TableRow key={roll.id}>
+                <TableCell className="font-medium">{colour}</TableCell>
+                <TableCell className="font-mono text-xs">{roll.thaan}</TableCell>
+                <TableCell className="text-right tabular-nums">{kgText(roll.issuedKg, unit)}</TableCell>
+                <TableCell className="text-right tabular-nums">{kgText(roll.returnedKg, unit)}</TableCell>
+                <TableCell className="text-right tabular-nums">{roll.estimatedPala ?? "—"}</TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {layered ? `${roll.confirmedLayers ?? "—"} / ` : ""}
+                  {roll.confirmedPala ?? "—"}
+                  {roll.note ? <span className="block text-xs text-muted-foreground">{roll.note}</span> : null}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">{kgText(roll.consumedKg, unit)}</TableCell>
+                <TableCell className="text-right tabular-nums">{kgText(roll.wastageKg, unit)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </PanelTable>
+    </Panel>
   );
 }

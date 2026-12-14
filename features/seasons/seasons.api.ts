@@ -31,8 +31,8 @@ export interface SeasonList {
   seasons: Season[];
   current: Season | null;
   next: {
-    /** Last season's end date; null before the first season. */
-    earliestStart: string | null;
+    /** Last season's end date, to say when a start overlaps it; null before the first season. */
+    lastEnd: string | null;
     suggestedStart: string;
     /** First date anything was posted on. */
     firstPosting: string | null;

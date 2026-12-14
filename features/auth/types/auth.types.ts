@@ -29,6 +29,8 @@ export type Permission =
   | "seasons.view"
   | "seasons.manage"
   | "seasons.reopen"
+  | "corrections.self"
+  | "corrections.cascade"
   | "rates.manage"
   | "reports.view"
   | "settings.manage"

@@ -8,6 +8,8 @@ import { z } from "zod";
 import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
 import { PasswordInput } from "@/components/form/password-input";
+import { PasswordChecklist } from "@/features/auth/components/password-checklist";
+import { passwordProblem } from "@/features/auth/lib/password-rules";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -66,13 +68,8 @@ export const loginValuesSchema = z
         message: "Enter a valid phone number.",
       });
     }
-    if (value.mode === "PASSWORD" && value.password.length < 12) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["password"],
-        message: "Use at least 12 characters.",
-      });
-    }
+    const problem = value.mode === "PASSWORD" ? passwordProblem(value.password, value) : null;
+    if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["password"], message: problem });
   });
 
 export function loginPayload(values: LoginValues) {
@@ -172,6 +169,10 @@ export function LoginFields({
   const err = errors.login;
   const mode = useWatch({ control: form.control, name: "login.mode" });
   const roleKey = useWatch({ control: form.control, name: "login.roleKey" });
+  const [password, email, phone] = useWatch({
+    control: form.control,
+    name: ["login.password", "login.email", "login.phone"],
+  });
   const id = (name: string) => `${idPrefix}-${name}`;
 
   return (
@@ -265,6 +266,7 @@ export function LoginFields({
             autoComplete="new-password"
             {...form.register("login.password")}
           />
+          <PasswordChecklist password={password ?? ""} context={{ email, phone }} />
         </Field>
       ) : (
         <p className="text-xs text-muted-foreground">

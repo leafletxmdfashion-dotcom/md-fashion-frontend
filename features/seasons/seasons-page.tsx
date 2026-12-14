@@ -88,12 +88,13 @@ function FormActions({ children }: { children: React.ReactNode }) {
 // ---------- dialogs ----------
 
 /**
- * What to know about a start date: any past or future day works, but not before the last season
- * ended; work dated before a future start is refused until that day.
+ * What to know about a start date: any past or future day works. One inside the last season
+ * overlaps it; each season keeps only the work posted in it. Work dated before a future start is
+ * refused until that day.
  */
 function startHint(
   startDate: string,
-  { earliest, lastName, firstPosting }: { earliest: string | null; lastName: string | null; firstPosting: string | null },
+  { lastEnd, lastName, firstPosting }: { lastEnd: string | null; lastName: string | null; firstPosting: string | null },
 ): string | undefined {
   const today = todayISO();
 
@@ -105,8 +106,8 @@ function startHint(
     return `Your records go back to ${formatDate(firstPosting)}. Start on or before that so they belong to this season.`;
   }
 
-  if (earliest && lastName) {
-    return `${lastName} ended on ${formatDate(earliest)}. Start on or after that day, in the past or the future.`;
+  if (startDate && lastEnd && lastName && startDate <= lastEnd) {
+    return `Overlaps ${lastName}, which ended on ${formatDate(lastEnd)}. Work posted from now on counts in this season only; ${lastName} keeps its closed figures.`;
   }
 
   return "Any day, past or future.";
@@ -182,14 +183,13 @@ function StartDialog({ data, onOpenChange }: { data: SeasonList; onOpenChange: (
             label="Starts on"
             error={errors.startDate}
             description={startHint(startDate, {
-              earliest: next.earliestStart,
+              lastEnd: next.lastEnd,
               lastName: next.lastName,
               firstPosting: first ? next.firstPosting : null,
             })}
           >
             <DateField
               {...fieldProps("season-start", errors.startDate)}
-              min={next.earliestStart ?? undefined}
               value={startDate}
               onChange={(value) => setStartDate(value)}
             />
@@ -224,12 +224,12 @@ function StartDialog({ data, onOpenChange }: { data: SeasonList; onOpenChange: (
 
 function EditDialog({
   season,
-  earliest,
+  lastEnd,
   lastName,
   onOpenChange,
 }: {
   season: Season;
-  earliest: string | null;
+  lastEnd: string | null;
   lastName: string | null;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -289,11 +289,10 @@ function EditDialog({
             id="edit-start"
             label="Starts on"
             error={errors.startDate}
-            description={startHint(startDate, { earliest, lastName, firstPosting: null })}
+            description={startHint(startDate, { lastEnd, lastName, firstPosting: null })}
           >
             <DateField
               {...fieldProps("edit-start", errors.startDate)}
-              min={earliest ?? undefined}
               value={startDate}
               onChange={(value) => setStartDate(value)}
             />
@@ -1325,7 +1324,7 @@ export function SeasonsPage() {
         {dialog === "edit" && current ? (
           <EditDialog
             season={current}
-            earliest={data?.next.earliestStart ?? null}
+            lastEnd={data?.next.lastEnd ?? null}
             lastName={data?.next.lastName ?? null}
             onOpenChange={close}
           />

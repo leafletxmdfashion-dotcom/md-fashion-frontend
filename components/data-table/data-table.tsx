@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowDown, ArrowUp, ArrowUpDown, Columns3, Download, ListFilter, MoreHorizontal, X } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -30,6 +31,7 @@ import { downloadServerCsv } from "@/lib/csv";
 import { cn } from "@/lib/utils";
 
 import { ColumnHeader, FilterEditor } from "./column-header";
+import { openRow } from "./row-link";
 import { describeFilter, filterKeys, type DataColumn } from "./types";
 
 export type { DataColumn } from "./types";
@@ -124,6 +126,8 @@ interface DataTableProps<T> {
   /** Menu items for a row's ⋯ button. */
   rowActions?: (row: T) => React.ReactNode;
   onRowClick?: (row: T) => void;
+  /** The page a row opens: click navigates, Ctrl/Cmd/middle click opens a new tab, Enter opens it. */
+  rowHref?: (row: T) => string | undefined;
   /** Enables row checkboxes; renders bulk actions for the selection. */
   bulkActions?: (rows: T[], clear: () => void) => React.ReactNode;
 }
@@ -192,8 +196,10 @@ export function DataTable<T>({
   exportParams,
   rowActions,
   onRowClick,
+  rowHref,
   bulkActions,
 }: DataTableProps<T>) {
+  const router = useRouter();
   const [hidden, setHidden] = useState(() => readHidden(id, columns as DataColumn<unknown>[]));
   const [selected, setSelected] = useState<Map<string, T>>(new Map());
   const [exporting, setExporting] = useState(false);
@@ -588,12 +594,33 @@ export function DataTable<T>({
                 rows.map((row) => {
                   const key = rowId(row);
                   const isSelected = selected.has(key);
+                  const href = rowHref?.(row);
                   return (
                     <TableRow
                       key={key}
                       data-state={isSelected ? "selected" : undefined}
-                      className={cn(onRowClick && "cursor-pointer")}
-                      onClick={onRowClick ? () => onRowClick(row) : undefined}
+                      className={cn(
+                        (onRowClick || href) && "cursor-pointer",
+                        href && "focus-visible:bg-muted/60 focus-visible:outline-none",
+                      )}
+                      tabIndex={href ? 0 : undefined}
+                      onClick={
+                        href
+                          ? (event) => openRow(event, href, router.push)
+                          : onRowClick
+                            ? () => onRowClick(row)
+                            : undefined
+                      }
+                      onAuxClick={
+                        href ? (event) => event.button === 1 && openRow(event, href, router.push) : undefined
+                      }
+                      onKeyDown={
+                        href
+                          ? (event) => {
+                              if (event.key === "Enter" && event.target === event.currentTarget) router.push(href);
+                            }
+                          : undefined
+                      }
                     >
                       {selectable ? (
                         <TableCell className="w-10 pr-0" onClick={(event) => event.stopPropagation()}>

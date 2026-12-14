@@ -1,7 +1,6 @@
 "use client";
 
-import { BadgeIndianRupee, Layers, Plus, Recycle, RotateCcw, Shirt, UsersRound } from "lucide-react";
-import Link from "next/link";
+import { BadgeIndianRupee, Filter, Layers, Plus, Recycle, RotateCcw, Shirt, Table2, UsersRound, X } from "lucide-react";
 import { useState } from "react";
 
 import { DataTable, useDataTableState, type DataColumn } from "@/components/data-table/data-table";
@@ -10,7 +9,8 @@ import { StatCard, StatCardSkeleton } from "@/components/stat-card";
 import { useSeason } from "@/features/seasons/season-context";
 import { StatusChip } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { RowMenuItems } from "@/components/row-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RequirePermission } from "@/features/auth/components/require-permission";
@@ -139,71 +139,131 @@ const COLUMNS: DataColumn<IssueListItem>[] = [
   },
 ];
 
-/** Where every piece of one lot is, per colour and size. */
+// Where a lot's cut pieces are now, in the order they move: each a slice of the bar.
+const FLOW = [
+  { key: "unissued", label: "Waiting", tone: "bg-muted-foreground/40" },
+  { key: "wip", label: "With teams", tone: "bg-info" },
+  { key: "good", label: "Good", tone: "bg-success" },
+  { key: "rework", label: "Rework", tone: "bg-warning" },
+  { key: "reject", label: "Reject", tone: "bg-destructive" },
+] as const;
+
+const SIZE_COLUMNS = [{ key: "cut", label: "Cut" }, ...FLOW] as const;
+
+/**
+ * The lot the list is filtered to: where its pieces are, as one bar and five counts. The per-size
+ * table opens in a dialog, so the card keeps one size however many sizes the lot has.
+ */
 function LotBalancePanel({ lotId, onClear }: { lotId: string; onClear: () => void }) {
   const balance = useLotBalance(lotId);
+  const [bySize, setBySize] = useState(false);
   const data = balance.data;
 
   if (!data) return balance.isError ? null : <StatCardSkeleton />;
 
-  const columns = ["cut", "unissued", "wip", "good", "rework", "reject"] as const;
-
-  const LABEL: Record<(typeof columns)[number], string> = {
-    cut: "Cut",
-    unissued: "Waiting",
-    wip: "With teams",
-    good: "Good",
-    rework: "Rework",
-    reject: "Reject",
-  };
+  const { lot, totals } = data;
+  const whole = FLOW.reduce((sum, step) => sum + totals[step.key], 0);
 
   return (
-    <section aria-label={`${data.lot.lotNumber} balance`} className="rounded-lg border bg-card">
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
-        <h2 className="text-[15px] font-semibold">
-          {data.lot.lotNumber} <span className="font-normal text-muted-foreground">· {data.lot.articleName}</span>
-        </h2>
-        <Button variant="ghost" size="sm" onClick={onClear}>
-          All lots
-        </Button>
-      </header>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[34rem] text-[13px]">
-          <thead className="text-xs text-muted-foreground">
-            <tr>
-              <th className="px-4 py-2 text-left font-medium">Size</th>
-              {columns.map((column) => (
-                <th key={column} className="px-3 py-2 text-right font-medium">
-                  {LABEL[column]}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {data.rows.map((row) => (
-              <tr key={row.size}>
-                <td className="px-4 py-1.5 font-medium">{row.size}</td>
-                {columns.map((column) => (
-                  <td
-                    key={column}
-                    className={cn("px-3 py-1.5 text-right tabular-nums", row[column] === 0 && "text-muted-foreground")}
-                  >
-                    {row[column]}
-                  </td>
-                ))}
-              </tr>
-            ))}
-            <tr className="font-semibold">
-              <td className="px-4 py-2">Total</td>
-              {columns.map((column) => (
-                <td key={column} className="px-3 py-2 text-right tabular-nums">
-                  {data.totals[column]}
-                </td>
-              ))}
-            </tr>
-          </tbody>
-        </table>
+    <section aria-label={`${lot.lotNumber} balance`} className="grid gap-4 rounded-xl border bg-card p-4 shadow-xs sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border bg-surface-subtle text-muted-foreground">
+            <Filter aria-hidden className="size-4" />
+          </span>
+          <div className="min-w-0">
+            <h2 className="truncate text-[15px] font-semibold">
+              {lot.lotNumber} <span className="font-normal text-muted-foreground">· {lot.articleName}</span>
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              {totals.cut.toLocaleString("en-US")} pieces cut · where they are now
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" onClick={() => setBySize(true)}>
+            <Table2 aria-hidden />
+            By size
+          </Button>
+          <Button variant="ghost" size="sm" onClick={onClear}>
+            <X aria-hidden />
+            All lots
+          </Button>
+        </div>
       </div>
+
+      <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-muted" aria-hidden>
+        {FLOW.map((step) =>
+          totals[step.key] > 0 ? (
+            <div key={step.key} className={step.tone} style={{ width: `${(totals[step.key] / whole) * 100}%` }} />
+          ) : null,
+        )}
+      </div>
+
+      <ul className="grid grid-cols-2 gap-x-5 gap-y-2 text-[13px] sm:grid-cols-3 lg:grid-cols-5">
+        {FLOW.map((step) => (
+          <li key={step.key} className="flex items-center gap-2">
+            <span aria-hidden className={cn("size-2.5 shrink-0 rounded-full", step.tone)} />
+            <span className="text-muted-foreground">{step.label}</span>
+            <span
+              className={cn(
+                "ml-auto tabular-nums sm:ml-0",
+                totals[step.key] === 0 ? "text-muted-foreground" : "font-semibold",
+              )}
+            >
+              {totals[step.key].toLocaleString("en-US")}
+            </span>
+          </li>
+        ))}
+      </ul>
+
+      <Dialog open={bySize} onOpenChange={setBySize}>
+        <DialogContent className="flex max-h-[min(36rem,calc(100dvh-2rem))] flex-col gap-4 sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{lot.lotNumber} by size</DialogTitle>
+            <DialogDescription>{lot.articleName} · where every piece of each size is now.</DialogDescription>
+          </DialogHeader>
+          <div className="min-h-0 flex-1 overflow-auto overscroll-contain rounded-lg border">
+            <table className="w-full min-w-[34rem] text-[13px]">
+              <thead className="sticky top-0 z-10 bg-surface-subtle text-xs text-muted-foreground">
+                <tr>
+                  <th className="px-4 py-2 text-left font-medium">Size</th>
+                  {SIZE_COLUMNS.map((column) => (
+                    <th key={column.key} className="px-3 py-2 text-right font-medium">
+                      {column.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {data.rows.map((row) => (
+                  <tr key={row.size}>
+                    <td className="px-4 py-2 font-medium">{row.size}</td>
+                    {SIZE_COLUMNS.map((column) => (
+                      <td
+                        key={column.key}
+                        className={cn("px-3 py-2 text-right tabular-nums", row[column.key] === 0 && "text-muted-foreground")}
+                      >
+                        {row[column.key]}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot className="sticky bottom-0 border-t bg-card font-semibold">
+                <tr>
+                  <td className="px-4 py-2">Total</td>
+                  {SIZE_COLUMNS.map((column) => (
+                    <td key={column.key} className="px-3 py-2 text-right tabular-nums">
+                      {totals[column.key]}
+                    </td>
+                  ))}
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }
@@ -351,15 +411,29 @@ function IssuesView({
           exportParams={params}
           onRowClick={(issue) => onOpen(issue.id)}
           rowActions={(issue) => (
-            <>
-              <DropdownMenuItem onClick={() => onOpen(issue.id)}>{archive ? "View issue" : "View and receive"}</DropdownMenuItem>
-              {!archive ? <DropdownMenuItem onClick={() => table.setFilters({ lotId: issue.lot.id })}>
-                Show where {issue.lot.lotNumber}&apos;s pieces are
-              </DropdownMenuItem> : null}
-              {!archive ? <DropdownMenuItem render={<Link href={`/rework?q=${encodeURIComponent(issue.lot.lotNumber)}`} />}>
-                Rework of {issue.lot.lotNumber}
-              </DropdownMenuItem> : null}
-            </>
+            <RowMenuItems
+              items={[
+                {
+                  group: "open",
+                  label: archive ? `View ${issueNumber(issue.number)}` : `View and receive ${issueNumber(issue.number)}`,
+                  onSelect: () => onOpen(issue.id),
+                },
+                {
+                  group: "goto",
+                  label: `Show where ${issue.lot.lotNumber}'s pieces are`,
+                  icon: Filter,
+                  onSelect: () => table.setFilters({ lotId: issue.lot.id }),
+                  hidden: archive,
+                },
+                {
+                  group: "goto",
+                  label: `Rework of ${issue.lot.lotNumber}`,
+                  icon: Recycle,
+                  href: `/rework?q=${encodeURIComponent(issue.lot.lotNumber)}`,
+                  hidden: archive,
+                },
+              ]}
+            />
           )}
         />
       </div>

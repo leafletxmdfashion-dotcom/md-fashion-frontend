@@ -8,6 +8,22 @@ export function hasPermission(user: Pick<CurrentUser, "permissions"> | null | un
 }
 
 /**
+ * May this user edit or delete the entry? The area's Edit & delete permission, or "Fix own entries"
+ * (corrections.self) for an entry they entered themselves; never payments, advances or other money.
+ * Mirrors md_backend src/lib/can-correct.ts.
+ */
+export function canCorrect(
+  user: Pick<CurrentUser, "id" | "permissions"> | null | undefined,
+  permission: Permission,
+  entry: { createdById: string },
+  { money = false }: { money?: boolean } = {},
+) {
+  if (!user) return false;
+  if (user.permissions.includes(permission)) return true;
+  return !money && user.permissions.includes("corrections.self") && entry.createdById === user.id;
+}
+
+/**
  * Removes items the user cannot see, filters nested items, and drops parents
  * whose children are all hidden and groups left empty.
  */

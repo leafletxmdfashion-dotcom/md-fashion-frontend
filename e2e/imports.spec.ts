@@ -28,7 +28,11 @@ test("import cards validate and allow sizes to be added and removed on mobile", 
   await expect(form.getByLabel("Size, item 1 row 3", { exact: true })).toBeFocused();
   await form.getByLabel("Remove size, item 1 row 3").click();
   await form.getByRole("button", { name: "Add to godown" }).click();
-  await expect(page.getByRole("dialog", { name: /IM-\d{4} · Mobile Vendor/ })).toContainText("Rs 10.00");
+  // A saved bill opens on its own page.
+  await expect(page).toHaveURL(/\/godown\/imports\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole("heading", { name: /Import IM-\d{4}/ })).toBeVisible();
+  await expect(page.getByRole("main")).toContainText("Mobile Vendor");
+  await expect(page.getByRole("main")).toContainText("Rs 10.00");
 });
 
 test("an owner imports a vendor bill into the godown, sees it as stock, and reverses it", async ({ page }) => {
@@ -67,15 +71,15 @@ test("an owner imports a vendor bill into the godown, sees it as stock, and reve
   await expect(form).toContainText("22 pcs · Rs 12,650.75");
   await form.getByRole("button", { name: "Add to godown" }).click();
 
-  const detail = page.getByRole("dialog", {
-    name: /IM-\d{4} · E2E Hosiery House/,
-  });
-
+  // A saved bill opens on its own page.
+  await expect(page).toHaveURL(/\/godown\/imports\/[0-9a-f-]{36}$/);
+  const detail = page.getByRole("main");
+  await expect(detail).toContainText("E2E Hosiery House");
   await expect(detail).toContainText("E2E Football Set");
   await expect(detail).toContainText("Rs 12,650.75");
-  await detail.getByRole("button", { name: "Close" }).last().click();
 
   // The pieces are stock like any other.
+  await page.goto("/godown");
   await page.getByRole("tab", { name: "Items" }).click();
   await page.getByLabel("Search items").fill("E2E Football");
 
@@ -86,15 +90,18 @@ test("an owner imports a vendor bill into the godown, sees it as stock, and reve
   // Bought-only stock is worth its bill at cost.
   await expect(row).toContainText("Rs 12,350.00");
 
-  // Reverse the bill: the stock goes back to nothing.
+  // Delete the bill from its page: the stock goes back to nothing and the bill leaves the list.
   await page.getByRole("tab", { name: "Imports" }).click();
   await page.getByRole("row", { name: /E2E Hosiery House/ }).click();
-  await detail.getByRole("button", { name: "Reverse…" }).click();
-  await detail.getByLabel("Why reverse?").fill("Entered twice");
-  await detail.getByRole("button", { name: /^Reverse IM-/ }).click();
-  await expect(page.getByText(/IM-\d{4} reversed\./)).toBeVisible();
-  await detail.getByRole("button", { name: "Close" }).last().click();
-  await expect(page.getByRole("row", { name: /E2E Hosiery House/ })).toContainText("Reversed");
+  await expect(page).toHaveURL(/\/godown\/imports\/[0-9a-f-]{36}$/);
+  await page.getByRole("button", { name: /More actions for IM-\d{4}/ }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  const confirm = page.getByRole("dialog", { name: /Delete import IM-\d{4}\?/ });
+  await confirm.getByLabel("Reason (optional)").fill("Entered twice");
+  await confirm.getByRole("button", { name: "Delete import" }).click();
+  await expect(page.getByText(/IM-\d{4} deleted; its pieces are out of the godown\./)).toBeVisible();
+  await page.goto("/godown?tab=imports");
+  await expect(page.getByRole("row", { name: /E2E Hosiery House/ })).toHaveCount(0);
 
   await page.getByRole("tab", { name: "Items" }).click();
   await page.getByLabel("Search items").fill("E2E Football");
