@@ -1,6 +1,6 @@
 "use client";
 
-import { Ban, Loader2, RotateCcw } from "lucide-react";
+import { Ban, CheckCheck, Filter, Loader2, RotateCcw, UserRoundPlus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -20,7 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { RowMenuItems } from "@/components/row-menu";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsCount, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -439,20 +439,36 @@ function ReworkTable({ canResolve }: { canResolve: boolean }) {
             ? (item) => (OPEN.includes(item.status) ? setDialog({ kind: "resolve", item, key: Date.now() }) : undefined)
             : undefined
         }
-        rowActions={(item) =>
-          canResolve && OPEN.includes(item.status) ? (
-            <>
-              <DropdownMenuItem onClick={() => setDialog({ kind: "resolve", item, key: Date.now() })}>
-                Record result
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setDialog({ kind: "assign", item, key: Date.now() })}>
-                Assign or start
-              </DropdownMenuItem>
-            </>
-          ) : (
-            <DropdownMenuItem disabled>No actions</DropdownMenuItem>
-          )
-        }
+        rowActions={(item) => {
+          const workable = canResolve && OPEN.includes(item.status);
+
+          return (
+            <RowMenuItems
+              items={[
+                {
+                  group: "goto",
+                  label: `Pieces of ${item.lot.lotNumber} in stitching`,
+                  icon: Filter,
+                  href: `/stitching?lotId=${item.lot.id}`,
+                },
+                {
+                  group: "workflow",
+                  label: "Record result",
+                  icon: CheckCheck,
+                  onSelect: () => setDialog({ kind: "resolve", item, key: Date.now() }),
+                  hidden: !workable,
+                },
+                {
+                  group: "workflow",
+                  label: "Assign or start",
+                  icon: UserRoundPlus,
+                  onSelect: () => setDialog({ kind: "assign", item, key: Date.now() }),
+                  hidden: !workable,
+                },
+              ]}
+            />
+          );
+        }}
       />
       {dialog?.kind === "assign" ? <AssignDialog key={dialog.key} item={dialog.item} onOpenChange={close} /> : null}
       {dialog?.kind === "resolve" ? <ResolveDialog key={dialog.key} item={dialog.item} onOpenChange={close} /> : null}

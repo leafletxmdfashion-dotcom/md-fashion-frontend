@@ -4,10 +4,11 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   ClipboardList,
+  Eye,
+  EyeOff,
   Loader2,
   Plus,
   Truck,
-  Undo2,
   Warehouse,
   X,
   GitMerge,
@@ -22,6 +23,7 @@ import { toast } from "sonner";
 
 import { factoryDay } from "@/lib/dates";
 import { DataTable, useDataTableState, type DataColumn } from "@/components/data-table/data-table";
+import { RowMenuItems } from "@/components/row-menu";
 import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
 import { SuggestInput } from "@/components/form/suggest-input";
@@ -38,7 +40,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -48,7 +49,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { RequirePermission } from "@/features/auth/components/require-permission";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
-import { hasPermission } from "@/features/auth/lib/permissions";
+import { canCorrect, hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate, todayISO } from "@/features/fabric/lib/format";
 import { MergeItemsButton, MergeItemsDialog } from "@/features/production/components/item-tools";
 import { moneyText } from "@/features/production/lib/format";
@@ -62,21 +63,21 @@ import { cn } from "@/lib/utils";
 import {
   dispatchNumber,
   MOVEMENT_LABEL,
-  useAdjustStock,
   useCreateDispatch,
-  useDispatch,
   useDispatches,
+  useEditDispatch,
   useMovements,
   useParties,
-  useReverseDispatch,
   useSimilarItems,
   useStock,
+  type Dispatch,
   type DispatchRow,
   type Movement,
   type MovementType,
   type StockItem,
 } from "./godown.api";
-import { ImportDetail, ImportDialog, ImportsTable } from "./imports";
+import { DispatchFix } from "./dispatch-page";
+import { ImportDialog, ImportsTable } from "./imports";
 
 const count = (text: string | undefined) => (text?.trim() ? Number(text) : 0);
 
@@ -90,25 +91,58 @@ interface DispatchItem {
   quantities: Record<string, string>;
 }
 
+/** The dispatch's lines grouped per item, as the form holds them. */
+function itemsOf(dispatch: Dispatch): DispatchItem[] {
+  const grouped = new Map<string, Record<string, string>>();
+
+  for (const line of dispatch.lines) {
+    grouped.set(line.article.id, { ...grouped.get(line.article.id), [line.sizeLabel]: String(line.quantity) });
+  }
+
+  return [...grouped.entries()].map(([articleId, quantities]) => ({ articleId, quantities }));
+}
+
+/** Dispatch goods, or (with `editing`) fix a dispatch: its own pieces count as available again. */
 export function DispatchDialog({
   articleId,
+  editing,
   onOpenChange,
+  onSaved,
 }: {
   articleId: string;
+  editing?: Dispatch;
   onOpenChange: (open: boolean) => void;
+  onSaved?: (dispatch: Dispatch) => void;
 }) {
   const stock = useStockItems();
   const parties = useParties();
   const create = useCreateDispatch();
-  const [party, setParty] = useState("");
-  const [challan, setChallan] = useState("");
-  const [date, setDate] = useState(todayISO());
-  const [notes, setNotes] = useState("");
-  const [items, setItems] = useState<DispatchItem[]>([{ articleId, quantities: {} }]);
+  const update = useEditDispatch();
+  const saving = editing ? update : create;
+  const [party, setParty] = useState(editing?.party ?? "");
+  const [challan, setChallan] = useState(editing?.challan ?? "");
+  const [date, setDate] = useState(editing?.date ?? todayISO());
+  const [notes, setNotes] = useState(editing?.notes ?? "");
+  const [items, setItems] = useState<DispatchItem[]>(editing ? itemsOf(editing) : [{ articleId, quantities: {} }]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
 
-  const inStock = (stock.data?.items ?? []).filter((item) => item.balance > 0);
+  // Editing: this dispatch's own pieces are back on the shelf for the corrected version.
+  const own = (id: string, size?: string) =>
+    (editing?.lines ?? [])
+      .filter((line) => line.article.id === id && (size === undefined || line.sizeLabel === size))
+      .reduce((sum, line) => sum + line.quantity, 0);
+  const inStock = (stock.data?.items ?? [])
+    .map((item) =>
+      editing
+        ? {
+            ...item,
+            balance: item.balance + own(item.article.id),
+            sizes: item.sizes.map((size) => ({ ...size, balance: size.balance + own(item.article.id, size.size) })),
+          }
+        : item,
+    )
+    .filter((item) => item.balance > 0);
   const itemOf = (id: string) => inStock.find((item) => item.article.id === id);
   const total = items.reduce(
     (sum, entry) => sum + Object.values(entry.quantities).reduce((acc, value) => acc + (count(value) || 0), 0),
@@ -150,15 +184,21 @@ export function DispatchDialog({
     if (Object.keys(next).length > 0) return;
 
     try {
-      const dispatch = await create.mutateAsync({
+      const input = {
         dispatchDate: date,
         party: party.trim(),
         challan: challan.trim() || null,
         notes: notes.trim() || null,
         lines,
-      });
+      };
+      const dispatch = editing ? await update.mutateAsync({ id: editing.id, ...input }) : await create.mutateAsync(input);
 
-      toast.success(`${dispatchNumber(dispatch.number)}: ${pieces(dispatch.pieces)} sent to ${dispatch.party}.`);
+      toast.success(
+        editing
+          ? `${dispatchNumber(dispatch.number)} saved.`
+          : `${dispatchNumber(dispatch.number)}: ${pieces(dispatch.pieces)} sent to ${dispatch.party}.`,
+      );
+      onSaved?.(dispatch);
       onOpenChange(false);
     } catch (caught) {
       const apiError = caught instanceof ApiError ? caught : null;
@@ -181,8 +221,12 @@ export function DispatchDialog({
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Dispatch goods</DialogTitle>
-          <DialogDescription>Finished goods leaving the godown, with the party and challan.</DialogDescription>
+          <DialogTitle>{editing ? `Edit dispatch ${dispatchNumber(editing.number)}` : "Dispatch goods"}</DialogTitle>
+          <DialogDescription>
+            {editing
+              ? "Party, challan and notes change in place. A new date or pieces saves a new version; the old one stays in the history."
+              : "Finished goods leaving the godown, with the party and challan."}
+          </DialogDescription>
         </DialogHeader>
         <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-5">
           {formError ? <FormAlert>{formError}</FormAlert> : null}
@@ -358,254 +402,13 @@ export function DispatchDialog({
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={create.isPending}>
-                {create.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-                Dispatch
+              <Button type="submit" disabled={saving.isPending}>
+                {saving.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
+                {editing ? "Save changes" : "Dispatch"}
               </Button>
             </div>
           </DialogFooter>
         </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-export function AdjustDialog({
-  articleId,
-  onOpenChange,
-}: {
-  articleId: string;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const stock = useStockItems();
-  const adjust = useAdjustStock();
-  const [itemId, setItemId] = useState(articleId);
-  const [size, setSize] = useState("");
-  const [counted, setCounted] = useState("");
-  const [reason, setReason] = useState("");
-  const [date, setDate] = useState(todayISO());
-  const [error, setError] = useState<string | null>(null);
-
-  const item = stock.data?.items.find((entry) => entry.article.id === itemId);
-  const current = item?.sizes.find((entry) => entry.size === size.trim())?.balance ?? 0;
-  const value = count(counted);
-  const difference = counted.trim() === "" ? null : value - current;
-
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
-
-    if (!itemId) return setError("Choose the item.");
-
-    if (!size.trim()) return setError("Enter the size.");
-
-    if (counted.trim() === "" || !Number.isInteger(value) || value < 0) return setError("Enter the pieces counted.");
-
-    if (difference === 0) return setError("The count matches the record. Nothing to change.");
-
-    if (reason.trim().length < 3) return setError("Give a reason (at least 3 characters).");
-
-    setError(null);
-
-    try {
-      await adjust.mutateAsync({
-        date,
-        articleId: itemId,
-        sizeLabel: size.trim(),
-        counted: value,
-        reason: reason.trim(),
-      });
-      toast.success(`${item?.article.name} ${size.trim()}: ${current} → ${value}.`);
-      onOpenChange(false);
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : "Could not save the count.");
-    }
-  };
-
-  return (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Correct a count</DialogTitle>
-          <DialogDescription>
-            Set a size to the pieces counted in the godown. The difference is recorded with your reason.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-4">
-          {error ? <FormAlert>{error}</FormAlert> : null}
-          <Field id="adjust-item" label="Item">
-            <Select
-              items={(stock.data?.items ?? []).map((entry) => ({
-                value: entry.article.id,
-                label: entry.article.name,
-              }))}
-              value={itemId || null}
-              onValueChange={(next) => {
-                setItemId(next ?? "");
-                setSize("");
-              }}
-            >
-              <SelectTrigger id="adjust-item" className="w-full">
-                <SelectValue placeholder="Choose an item" />
-              </SelectTrigger>
-              <SelectContent>
-                {(stock.data?.items ?? []).map((entry) => (
-                  <SelectItem key={entry.article.id} value={entry.article.id}>
-                    {entry.article.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <div className="grid grid-cols-3 gap-3">
-            <Field id="adjust-size" label="Size">
-              <SuggestInput
-                id="adjust-size"
-                suggestions={item?.sizes.map((entry) => entry.size) ?? []}
-                value={size}
-                onChange={setSize}
-                placeholder="e.g. M"
-                maxLength={20}
-              />
-            </Field>
-            <Field id="adjust-counted" label="Counted" description={size.trim() ? `Record: ${current}` : undefined}>
-              <Input
-                id="adjust-counted"
-                inputMode="numeric"
-                className="text-right tabular-nums"
-                value={counted}
-                onChange={(e) => setCounted(e.target.value)}
-              />
-            </Field>
-            <Field id="adjust-date" label="Date">
-              <DateField
-                id="adjust-date"
-                max={todayISO()}
-                value={date}
-                onChange={(value) => setDate(value)}
-              />
-            </Field>
-          </div>
-          {difference !== null && difference !== 0 && Number.isInteger(difference) ? (
-            <p className={cn("text-[13px] font-medium", difference > 0 ? "text-success" : "text-destructive")}>
-              {difference > 0 ? `+${difference}` : difference} pieces
-            </p>
-          ) : null}
-          <Field id="adjust-reason" label="Reason">
-            <Input
-              id="adjust-reason"
-              placeholder="e.g. Monthly physical count"
-              maxLength={500}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-            />
-          </Field>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={adjust.isPending}>
-              {adjust.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-              Save count
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function DispatchDetail({
-  id,
-  canReverse,
-  onOpenChange,
-}: {
-  id: string;
-  canReverse: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const dispatch = useDispatch(id);
-  const reverse = useReverseDispatch();
-  const [reversing, setReversing] = useState(false);
-  const [reason, setReason] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const data = dispatch.data;
-
-  const submit = async () => {
-    if (reason.trim().length < 3) return setError("Give a reason (at least 3 characters).");
-
-    try {
-      await reverse.mutateAsync({ id, reason: reason.trim() });
-      toast.success(`${data ? dispatchNumber(data.number) : "Dispatch"} reversed; pieces are back in stock.`);
-      onOpenChange(false);
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : "Could not reverse.");
-    }
-  };
-
-  return (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{data ? dispatchNumber(data.number) : "Dispatch"}</DialogTitle>
-          <DialogDescription>
-            {data
-              ? `${data.party}${data.challan ? ` · challan ${data.challan}` : ""} · ${formatDate(data.date)}`
-              : "Loading…"}
-          </DialogDescription>
-        </DialogHeader>
-        {!data ? (
-          <Skeleton className="h-40" />
-        ) : (
-          <div className="grid gap-3 text-[13px]">
-            <ul className="divide-y rounded-lg border">
-              {data.lines.map((line) => (
-                <li key={`${line.article.id}-${line.sizeLabel}`} className="flex justify-between gap-3 px-3 py-1.5">
-                  <span>
-                    {line.article.name} <span className="text-muted-foreground">· {line.sizeLabel}</span>
-                  </span>
-                  <span className="tabular-nums">{line.quantity}</span>
-                </li>
-              ))}
-              <li className="flex justify-between px-3 py-1.5 font-semibold">
-                <span>Total</span>
-                <span className="tabular-nums">{data.pieces}</span>
-              </li>
-            </ul>
-            {data.notes ? <p className="text-muted-foreground">{data.notes}</p> : null}
-            <p className="text-xs text-muted-foreground">
-              Recorded by {data.createdBy}
-              {data.reversal
-                ? ` · reversed ${formatDate(factoryDay(data.reversal.at))} by ${data.reversal.by}: ${data.reversal.reason}`
-                : ""}
-            </p>
-            {reversing ? (
-              <>
-                {error ? <FormAlert>{error}</FormAlert> : null}
-                <Field id="dispatch-reverse" label="Why reverse?" description="The pieces come back into stock.">
-                  <Input id="dispatch-reverse" value={reason} onChange={(e) => setReason(e.target.value)} />
-                </Field>
-              </>
-            ) : null}
-          </div>
-        )}
-        <DialogFooter>
-          {canReverse && data?.status === "POSTED" ? (
-            reversing ? (
-              <Button type="button" variant="destructive" disabled={reverse.isPending} onClick={() => void submit()}>
-                {reverse.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-                Reverse dispatch
-              </Button>
-            ) : (
-              <Button type="button" variant="outline" onClick={() => setReversing(true)}>
-                <Undo2 aria-hidden />
-                Reverse…
-              </Button>
-            )
-          ) : null}
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            Close
-          </Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -749,13 +552,10 @@ const STOCK_VIEWS = [
 function StockTable({
   canManage,
   onDispatch,
-  onAdjust,
 }: {
   canManage: boolean;
   onDispatch: (articleId: string) => void;
-  onAdjust: (articleId: string) => void;
 }) {
-  const router = useRouter();
   const { data: user } = useCurrentUser();
   const showMoney = hasPermission(user, "costing.view");
   const asOf = useSeasonAsOf();
@@ -796,20 +596,25 @@ function StockTable({
         title: "No items yet",
         description: "Items appear here once a lot is cut; packed pieces reach the godown automatically.",
       }}
-      {...(!archive ? { onRowClick: (item: StockItem) => router.push(`/godown/${item.article.id}`) } : {})}
-      {...(!archive ? { rowActions: (item: StockItem) => (
-        <>
-          <DropdownMenuItem onClick={() => router.push(`/godown/${item.article.id}`)}>Open item</DropdownMenuItem>
-          {canManage ? (
-            <>
-              <DropdownMenuItem disabled={item.balance === 0} onClick={() => onDispatch(item.article.id)}>
-                Dispatch
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onAdjust(item.article.id)}>Correct a count</DropdownMenuItem>
-            </>
-          ) : null}
-        </>
-      ) } : {})}
+      {...(!archive ? { rowHref: (item: StockItem) => `/godown/${item.article.id}` } : {})}
+      {...(!archive
+        ? {
+            rowActions: (item: StockItem) => (
+              <RowMenuItems
+                items={[
+                  { group: "open", label: "Open item", href: `/godown/${item.article.id}` },
+                  {
+                    group: "workflow",
+                    label: "Dispatch",
+                    icon: Truck,
+                    onSelect: () => onDispatch(item.article.id),
+                    hidden: !canManage || item.balance === 0,
+                  },
+                ]}
+              />
+            ),
+          }
+        : {})}
       toolbarStart={
         <SegmentedControl
           aria-label="Show"
@@ -984,6 +789,14 @@ export function MovementsTable({ articleId }: { articleId?: string }) {
         empty={{ icon: ClipboardList, title: "No stock movements yet" }}
         exportPath="/godown/movements/export"
         exportParams={params}
+        // A dispatch or import opens its own page; other movements have no page of their own.
+        rowHref={(row) =>
+          row.dispatchId
+            ? `/godown/dispatches/${row.dispatchId}`
+            : row.importId
+              ? `/godown/imports/${row.importId}`
+              : undefined
+        }
       />
     </div>
   );
@@ -1047,7 +860,7 @@ const DISPATCH_COLUMNS: DataColumn<DispatchRow>[] = [
       type: "enum",
       options: [
         { value: "POSTED", label: "Dispatched" },
-        { value: "REVERSED", label: "Reversed" },
+        { value: "REVERSED", label: "Deleted" },
       ],
     },
     skeleton: { width: "w-16" },
@@ -1055,8 +868,10 @@ const DISPATCH_COLUMNS: DataColumn<DispatchRow>[] = [
   },
 ];
 
-function DispatchTable({ onOpen }: { onOpen: (id: string) => void }) {
-  const table = useDataTableState(DISPATCH_COLUMNS);
+function DispatchTable({ onFix }: { onFix: (row: DispatchRow, action: "edit" | "delete") => void }) {
+  const { data: user } = useCurrentUser();
+  const table = useDataTableState(DISPATCH_COLUMNS, ["deleted"]);
+  const showDeleted = table.filters.deleted === "1";
   const dispatches = useDispatches({
     ...table.params,
     page: table.page,
@@ -1081,8 +896,30 @@ function DispatchTable({ onOpen }: { onOpen: (id: string) => void }) {
         isEmpty={Object.keys(table.params).length === 0}
         empty={{ icon: Truck, title: "Nothing dispatched yet" }}
         exportPath="/godown/dispatches/export"
-        onRowClick={(row) => onOpen(row.id)}
-        rowActions={(row) => <DropdownMenuItem onClick={() => onOpen(row.id)}>Open</DropdownMenuItem>}
+        toolbarEnd={
+          <Button
+            variant={showDeleted ? "secondary" : "outline"}
+            aria-pressed={showDeleted}
+            onClick={() => table.setFilters({ deleted: showDeleted ? "" : "1" })}
+          >
+            {showDeleted ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+            {showDeleted ? "Hide deleted" : "Show deleted"}
+          </Button>
+        }
+        rowHref={(row) => `/godown/dispatches/${row.id}`}
+        rowActions={(row) => {
+          const editable = row.status === "POSTED" && canCorrect(user, "godown.manage", row);
+
+          return (
+            <RowMenuItems
+              items={[
+                { group: "open", label: "Open dispatch", href: `/godown/dispatches/${row.id}` },
+                { group: "edit", label: "Edit", onSelect: () => onFix(row, "edit"), hidden: !editable },
+                { group: "delete", label: "Delete", onSelect: () => onFix(row, "delete"), hidden: !editable },
+              ]}
+            />
+          );
+        }}
       />
     </div>
   );
@@ -1097,14 +934,10 @@ export function GodownPage() {
   const asOf = useSeasonAsOf();
   const overview = useStock({ pageSize: 1, ...asOf }).data;
   const summary = overview?.summary;
-  const [dialog, setDialog] = useState<{
-    kind: "dispatch" | "adjust";
-    articleId: string;
-    key: number;
-  } | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
+  const router = useRouter();
+  const [dialog, setDialog] = useState<{ kind: "dispatch"; articleId: string; key: number } | null>(null);
+  const [fixing, setFixing] = useState<{ id: string; action: "edit" | "delete"; key: string } | null>(null);
   const [importing, setImporting] = useState(0);
-  const [openImport, setOpenImport] = useState<string | null>(null);
   const canManage = hasPermission(user, "godown.manage");
   const canImport = hasPermission(user, "godown.import");
   const canMerge = hasPermission(user, "production.manage");
@@ -1127,26 +960,10 @@ export function GodownPage() {
                   </Button>
                 ) : null}
                 {canManage ? (
-                  <>
-                    <Button
-                      variant="outline"
-                      onClick={() => setDialog({ kind: "adjust", articleId: "", key: Date.now() })}
-                    >
-                      Correct a count
-                    </Button>
-                    <Button
-                      onClick={() =>
-                        setDialog({
-                          kind: "dispatch",
-                          articleId: "",
-                          key: Date.now(),
-                        })
-                      }
-                    >
-                      <Truck aria-hidden />
-                      Dispatch
-                    </Button>
-                  </>
+                  <Button onClick={() => setDialog({ kind: "dispatch", articleId: "", key: Date.now() })}>
+                    <Truck aria-hidden />
+                    Dispatch
+                  </Button>
                 ) : null}
               </NeedsSeason>
             </>
@@ -1222,14 +1039,13 @@ export function GodownPage() {
             <StockTable
               canManage={canManage}
               onDispatch={(articleId) => setDialog({ kind: "dispatch", articleId, key: Date.now() })}
-              onAdjust={(articleId) => setDialog({ kind: "adjust", articleId, key: Date.now() })}
             />
           ) : tab === "movements" ? (
             <MovementsTable />
           ) : tab === "imports" ? (
-            <ImportsTable canImport={canImport} onImport={() => setImporting(Date.now())} onOpen={setOpenImport} />
+            <ImportsTable canImport={canImport} onImport={() => setImporting(Date.now())} />
           ) : (
-            <DispatchTable onOpen={setOpen} />
+            <DispatchTable onFix={(row, action) => setFixing({ id: row.id, action, key: `${action}:${row.id}` })} />
           )}
         </div>
         {dialog?.kind === "dispatch" ? (
@@ -1239,25 +1055,10 @@ export function GodownPage() {
           <ImportDialog
             key={importing}
             onOpenChange={(value) => (value ? undefined : setImporting(0))}
-            onDone={(id) => {
-              setFilters({ tab: "imports" });
-              setOpenImport(id);
-            }}
+            onDone={(id) => router.push(`/godown/imports/${id}`)}
           />
         ) : null}
-        {openImport ? (
-          <ImportDetail id={openImport} onOpenChange={(value) => (value ? undefined : setOpenImport(null))} />
-        ) : null}
-        {dialog?.kind === "adjust" ? (
-          <AdjustDialog key={dialog.key} articleId={dialog.articleId} onOpenChange={close} />
-        ) : null}
-        {open ? (
-          <DispatchDetail
-            id={open}
-            canReverse={canManage}
-            onOpenChange={(value) => (value ? undefined : setOpen(null))}
-          />
-        ) : null}
+        {fixing ? <DispatchFix key={fixing.key} id={fixing.id} action={fixing.action} onDone={() => setFixing(null)} /> : null}
       </Page>
     </RequirePermission>
   );

@@ -139,7 +139,11 @@ test("Jogadi team, issue cut pieces, receive Good/Rework/Reject, pay the team an
   await page.getByRole("row").filter({ hasText: "ST-LOT" }).getByRole("button", { name: "Row actions" }).click();
   await page.getByRole("menuitem", { name: /Show where ST-LOT/ }).click();
   const balance = page.getByRole("region", { name: "ST-LOT balance" });
-  await expect(balance.getByRole("row", { name: /Total/ })).toContainText(/30\s*0\s*0\s*28\s*0\s*2/);
+  await expect(balance).toContainText(/Good\s*28/);
+  await balance.getByRole("button", { name: "By size" }).click();
+  const bySize = page.getByRole("dialog", { name: "ST-LOT by size" });
+  await expect(bySize.getByRole("row", { name: /Total/ })).toContainText(/30\s*0\s*0\s*28\s*0\s*2/);
+  await page.keyboard.press("Escape");
 
   // Karigar earnings include stitching: Rs 135 + Rs 5 rework each.
   await page.goto("/karigar");

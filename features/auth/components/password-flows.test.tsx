@@ -60,7 +60,7 @@ describe("ResetPasswordForm", () => {
     await userEvent.type(screen.getByLabelText("Confirm new password"), "different");
     await userEvent.click(screen.getByRole("button", { name: "Update password" }));
 
-    expect(await screen.findByText("Use at least 12 characters.")).toBeInTheDocument();
+    expect(await screen.findByText("Use at least 6 characters.")).toBeInTheDocument();
     expect(screen.getByText("Passwords do not match.")).toBeInTheDocument();
     expect(authApi.resetPassword).not.toHaveBeenCalled();
   });

@@ -6,6 +6,8 @@ import { useState } from "react";
 import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
 import { PasswordInput } from "@/components/form/password-input";
+import { PasswordChecklist } from "@/features/auth/components/password-checklist";
+import { passwordProblem } from "@/features/auth/lib/password-rules";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -37,8 +39,9 @@ export function SetPasswordDialog({ user, onClose }: { user: ManagedUser; onClos
     setFieldError(null);
     setFormError(null);
 
-    if (password.length < 12) {
-      setFieldError("Use at least 12 characters.");
+    const problem = passwordProblem(password, user);
+    if (problem) {
+      setFieldError(problem);
       return;
     }
 
@@ -84,7 +87,6 @@ export function SetPasswordDialog({ user, onClose }: { user: ManagedUser; onClos
               id="set-password"
               label="Temporary password"
               error={fieldError ?? undefined}
-              description="At least 12 characters."
               action={
                 <Button
                   type="button"
@@ -98,11 +100,12 @@ export function SetPasswordDialog({ user, onClose }: { user: ManagedUser; onClos
               }
             >
               <PasswordInput
-                {...fieldProps("set-password", fieldError ?? undefined, "hint")}
+                {...fieldProps("set-password", fieldError ?? undefined)}
                 autoComplete="new-password"
                 value={password}
                 onChange={(event) => setValue(event.target.value)}
               />
+              <PasswordChecklist password={password} context={user} />
             </Field>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={onClose}>

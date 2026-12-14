@@ -2,13 +2,14 @@ import { api, unwrap, type ApiSuccess } from "@/lib/api-client";
 
 import type {
   BillInput,
-  AdjustmentInput,
   Fabric,
   FabricFilters,
   FabricOption,
   FabricPage,
+  FabricOverview,
   FabricUpdateInput,
   Inward,
+  InwardEditInput,
   InwardFilters,
   InwardInput,
   InwardPage,
@@ -21,6 +22,8 @@ export const fabricKeys = {
   list: (filters: FabricFilters) => [...fabricKeys.all, "list", filters] as const,
   options: () => [...fabricKeys.all, "options"] as const,
   detail: (id: string) => [...fabricKeys.all, "detail", id] as const,
+  overview: (id: string) => [...fabricKeys.all, "overview", id] as const,
+  inward: (id: string) => [...fabricKeys.all, "inward", id] as const,
   inwards: (filters: InwardFilters) => [...fabricKeys.all, "inwards", filters] as const,
   suppliers: () => [...fabricKeys.all, "suppliers"] as const,
   movements: (filters: MovementFilters) => [...fabricKeys.all, "movements", filters] as const,
@@ -50,8 +53,8 @@ export const fabricApi = {
     return (await unwrap(api.put<ApiSuccess<{ fabric: Fabric }>>(`/fabrics/${id}`, input))).fabric;
   },
 
-  async adjust({ fabricId, ...input }: AdjustmentInput & { fabricId: string }): Promise<void> {
-    await api.post(`/fabrics/${fabricId}/adjustments`, input);
+  overview(id: string, signal?: AbortSignal): Promise<FabricOverview> {
+    return unwrap(api.get<ApiSuccess<FabricOverview>>(`/fabrics/${id}/overview`, { signal }));
   },
 
   inwards(filters: InwardFilters, signal?: AbortSignal): Promise<InwardPage> {
@@ -73,9 +76,17 @@ export const fabricApi = {
     );
   },
 
-  async reverseInward({ id, reason }: { id: string; reason: string }): Promise<Inward> {
-    return (await unwrap(api.post<ApiSuccess<{ inward: Inward }>>(`/fabrics/inwards/${id}/reverse`, { reason })))
-      .inward;
+  async inward(id: string, signal?: AbortSignal): Promise<Inward> {
+    return (await unwrap(api.get<ApiSuccess<{ inward: Inward }>>(`/fabrics/inwards/${id}`, { signal }))).inward;
+  },
+
+  /** Returns the live version: a new id when the date, quantity, rate or fabric changed. */
+  async editInward({ id, ...input }: InwardEditInput & { id: string }): Promise<Inward> {
+    return (await unwrap(api.patch<ApiSuccess<{ inward: Inward }>>(`/fabrics/inwards/${id}`, input))).inward;
+  },
+
+  async deleteInward({ id, reason }: { id: string; reason: string | null }): Promise<void> {
+    await api.delete(`/fabrics/inwards/${id}`, { data: { reason } });
   },
 
   movements(filters: MovementFilters, signal?: AbortSignal): Promise<MovementPage> {

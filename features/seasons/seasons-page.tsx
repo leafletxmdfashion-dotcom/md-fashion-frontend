@@ -65,12 +65,12 @@ const sum = <T,>(rows: readonly T[], value: (row: T) => number) => rows.reduce((
 
 function EditDialog({
   season,
-  earliest,
+  lastEnd,
   lastName,
   onOpenChange,
 }: {
   season: Season;
-  earliest: string | null;
+  lastEnd: string | null;
   lastName: string | null;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -130,11 +130,10 @@ function EditDialog({
             id="edit-start"
             label="Starts on"
             error={errors.startDate}
-            description={startHint(startDate, { earliest, lastName, firstPosting: null })}
+            description={startHint(startDate, { lastEnd, lastName, firstPosting: null })}
           >
             <DateField
               {...fieldProps("edit-start", errors.startDate)}
-              min={earliest ?? undefined}
               value={startDate}
               onChange={(value) => setStartDate(value)}
             />
@@ -1166,7 +1165,7 @@ export function SeasonsPage() {
         {dialog === "edit" && current ? (
           <EditDialog
             season={current}
-            earliest={data?.next.earliestStart ?? null}
+            lastEnd={data?.next.lastEnd ?? null}
             lastName={data?.next.lastName ?? null}
             onOpenChange={close}
           />

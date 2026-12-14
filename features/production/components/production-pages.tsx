@@ -78,6 +78,9 @@ export function BatchPage() {
     (data.lot.status === "DRAFT" || data.lot.status === "ACTIVE") &&
     hasPermission(user, "production.manage");
 
+  // A finished cutting (or one this user may only view) is a record page of its own.
+  if (data && !editable) return <BatchView batch={data} />;
+
   return (
     <ProductionPage
       title={data ? cutNumber(data.number) : "Cutting"}
@@ -88,11 +91,9 @@ export function BatchPage() {
         <ErrorState title="Could not load this cutting" error={batch.error} onRetry={() => void batch.refetch()} />
       ) : !data ? (
         <FormSkeleton />
-      ) : editable ? (
+      ) : (
         // Remounts after every save, so the form always starts from what the server stored.
         <CuttingForm key={data.updatedAt} mode={{ kind: "edit", batch: data }} defaultValues={batchValues(data)} />
-      ) : (
-        <BatchView batch={data} />
       )}
     </ProductionPage>
   );

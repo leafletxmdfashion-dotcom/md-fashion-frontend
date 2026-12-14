@@ -99,6 +99,7 @@ export interface DispatchRow {
   status: "POSTED" | "REVERSED";
   items: string | null;
   createdBy: string;
+  createdById: string;
 }
 
 export interface DispatchPage {
@@ -110,6 +111,11 @@ export interface DispatchPage {
 export interface Dispatch {
   id: string;
   number: number;
+  revision: number;
+  replacesId: string | null;
+  /** Set on an older version of an edited dispatch. */
+  replacedById: string | null;
+  createdById: string;
   status: "POSTED" | "REVERSED";
   date: string;
   party: string;
@@ -128,14 +134,6 @@ export interface DispatchInput {
   challan: string | null;
   notes: string | null;
   lines: { articleId: string; sizeLabel: string; quantity: number }[];
-}
-
-export interface AdjustInput {
-  date: string;
-  articleId: string;
-  sizeLabel: string;
-  counted: number;
-  reason: string;
 }
 
 export type LotStage = "production" | "packing" | "done";
@@ -252,30 +250,22 @@ export const useParties = () =>
       (await unwrap(api.get<ApiSuccess<{ parties: string[] }>>("/godown/parties", { signal }))).parties,
   });
 
+/** Fixes a dispatch: party/challan/notes in place; new date or lines make a new version (new id). */
+export const useEditDispatch = () =>
+  useFlowMutation(
+    async ({ id, ...input }: DispatchInput & { id: string }) =>
+      (await unwrap(api.patch<ApiSuccess<{ dispatch: Dispatch }>>(`/godown/dispatches/${id}`, input, POSTING))).dispatch,
+  );
+
+export const useDeleteDispatch = () =>
+  useFlowMutation(async ({ id, reason }: { id: string; reason: string | null }) => {
+    await api.delete(`/godown/dispatches/${id}`, { data: { reason }, ...POSTING });
+  });
+
 export const useCreateDispatch = () =>
   useFlowMutation(
     async (input: DispatchInput) =>
       (await unwrap(api.post<ApiSuccess<{ dispatch: Dispatch }>>("/godown/dispatches", input, POSTING))).dispatch,
-  );
-
-export const useReverseDispatch = () =>
-  useFlowMutation(
-    async ({ id, reason }: { id: string; reason: string }) =>
-      (
-        await unwrap(
-          api.post<ApiSuccess<{ dispatch: Dispatch }>>(`/godown/dispatches/${id}/reverse`, { reason }, POSTING),
-        )
-      ).dispatch,
-  );
-
-export const useAdjustStock = () =>
-  useFlowMutation(
-    async (input: AdjustInput) =>
-      (
-        await unwrap(
-          api.post<ApiSuccess<{ adjustment: { from: number; to: number } }>>("/godown/adjustments", input, POSTING),
-        )
-      ).adjustment,
   );
 
 // ── Vendor imports (md_backend/src/modules/godown/imports.ts) ───────────────
@@ -294,6 +284,11 @@ export interface VendorImport {
   pieces: number;
   items: number;
   itemNames: string;
+  revision: number;
+  replacesId: string | null;
+  /** Set on an older version of an edited bill. */
+  replacedById: string | null;
+  createdById: string;
   /** Bill total; null without costing.view. */
   amount: string | null;
   createdBy: string;
@@ -349,18 +344,21 @@ export const useVendors = () =>
       (await unwrap(api.get<ApiSuccess<{ vendors: string[] }>>("/godown/imports/vendors", { signal }))).vendors,
   });
 
+/** Fixes a bill: vendor/bill no./notes in place; new date or lines make a new version (new id). */
+export const useEditImport = () =>
+  useFlowMutation(
+    async ({ id, ...input }: ImportInput & { id: string }) =>
+      (await unwrap(api.patch<ApiSuccess<{ import: VendorImportDetail }>>(`/godown/imports/${id}`, input, POSTING))).import,
+  );
+
+export const useDeleteImport = () =>
+  useFlowMutation(async ({ id, reason }: { id: string; reason: string | null }) => {
+    await api.delete(`/godown/imports/${id}`, { data: { reason }, ...POSTING });
+  });
+
 export const useCreateImport = () =>
   useFlowMutation(
     async (input: ImportInput) =>
       (await unwrap(api.post<ApiSuccess<{ import: VendorImportDetail }>>("/godown/imports", input, POSTING))).import,
   );
 
-export const useReverseImport = () =>
-  useFlowMutation(
-    async ({ id, reason }: { id: string; reason: string }) =>
-      (
-        await unwrap(
-          api.post<ApiSuccess<{ import: VendorImportDetail }>>(`/godown/imports/${id}/reverse`, { reason }, POSTING),
-        )
-      ).import,
-  );

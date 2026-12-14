@@ -49,54 +49,44 @@ test("add purchase by fabric name, adjustment, ledger and reversal work end to e
   const rows = page.getByRole("row").filter({ hasText: "Cotton Jersey" });
   await expect(rows).toHaveCount(2);
 
-  // Adjustments live on this page too, and cannot exceed stock.
-  await page.getByRole("button", { name: "Adjust stock" }).click();
-  const adjust = page.getByRole("dialog", { name: "Adjust stock" });
-  await adjust.getByLabel("Fabric", { exact: true }).click();
-  await adjust.getByLabel("Fabric", { exact: true }).fill("Cotton");
-  await page.getByRole("option", { name: /Cotton Jersey/ }).click();
-  await expect(adjust).toContainText("160 kg");
-  await adjust.getByLabel("Quantity").fill("200");
-  await adjust.getByLabel("Reason").fill("Damaged during handling");
-  await adjust.getByRole("button", { name: "Post adjustment" }).click();
-  await expect(adjust.getByText("Only 160 kg is in stock.")).toBeVisible();
-  await adjust.getByLabel("Quantity").fill("10");
-  await adjust.getByRole("button", { name: "Post adjustment" }).click();
-  await expect(adjust).toBeHidden();
+  // Stock adjustment has no entry point any more (a purchase is edited or deleted instead).
+  await expect(page.getByRole("button", { name: "Adjust stock" })).toHaveCount(0);
 
-  // Ledger for the fabric, newest first with running balance.
+  // The fabric's page, then its ledger, newest first with running balance.
   await rows.first().getByRole("button", { name: "Row actions" }).click();
-  await page.getByRole("menuitem", { name: "Open fabric ledger" }).click();
+  await page.getByRole("menuitem", { name: "Open Cotton Jersey" }).click();
+  await expect(page.getByRole("heading", { name: "Cotton Jersey" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Purchases" }).getByRole("row", { name: /FI-\d{4}/ })).toHaveCount(2);
+  await page.getByRole("button", { name: "More actions for Cotton Jersey" }).click();
+  await page.getByRole("menuitem", { name: "Open stock ledger" }).click();
   await expect(page).toHaveURL(/\/fabric\/ledger\?fabric=/);
-  const ledgerRows = page.getByRole("row").filter({ hasText: /Purchase|Adjustment/ });
-  await expect(ledgerRows).toHaveCount(3);
-  await expect(ledgerRows.first()).toContainText("Adjustment −");
-  await expect(ledgerRows.first()).toContainText("150 kg");
+  const ledgerRows = page.getByRole("row").filter({ hasText: /Purchase/ });
+  await expect(ledgerRows).toHaveCount(2);
+  await expect(ledgerRows.first()).toContainText("160 kg");
   const fabricStats = page.getByLabel(/Movement summary/);
   await expect(fabricStats).toContainText("In stock now");
-  await expect(fabricStats).toContainText("150 kg");
-  // No duplicate action card here: adjust and purchase live on Purchase / Inward.
-  await expect(page.getByRole("button", { name: "Adjust stock" })).toHaveCount(0);
+  await expect(fabricStats).toContainText("160 kg");
 
   // All fabrics: activity and stock value.
   await page.goto("/fabric/ledger");
   const allStats = page.getByLabel("Ledger summary");
   await expect(allStats).toContainText("Movements");
   await expect(allStats).toContainText(`+${(beforeReceived + 160).toLocaleString("en-US")} kg`);
-  await expect(allStats).toContainText("−10 kg");
 
-  // Reverse the second purchase from the register.
+  // Delete the second purchase from its page: it leaves the register and the ledger.
   await page.goto("/fabric/purchases");
   await page.getByLabel("Search purchases").fill(second);
   await expect(rows).toHaveCount(1);
   await rows.click();
-  const sheet = page.getByRole("dialog");
-  await expect(sheet).toContainText(second);
-  await sheet.getByRole("button", { name: "Reverse purchase" }).click();
-  await sheet.getByLabel("Reason").fill("Wrong roll entered");
-  await sheet.getByRole("button", { name: "Reverse purchase" }).click();
-  await expect(page.getByText(`${second} reversed`)).toBeVisible();
-  await expect(rows).toContainText("Reversed");
+  await expect(page.getByRole("heading", { name: `Purchase ${second}` })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Stock entries" })).toContainText("+40 kg");
+  await page.getByRole("button", { name: `More actions for ${second}` }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  const confirm = page.getByRole("dialog", { name: `Delete purchase ${second}?` });
+  await confirm.getByRole("button", { name: "Delete purchase" }).click();
+  await expect(page.getByText(`${second} deleted.`)).toBeVisible();
+  await page.goto(`/fabric/purchases?q=${second}`);
+  await expect(rows).toHaveCount(0);
 
   // The old Fabric Master address now opens Stock & Ledger.
   await page.goto("/fabric");
@@ -104,7 +94,7 @@ test("add purchase by fabric name, adjustment, ledger and reversal work end to e
   await page.getByLabel("Fabric", { exact: true }).click();
   await page.getByLabel("Fabric", { exact: true }).fill("Cotton");
   await page.getByRole("option", { name: /Cotton Jersey/ }).click();
-  await expect(page.getByLabel(/Movement summary/)).toContainText("110 kg");
+  await expect(page.getByLabel(/Movement summary/)).toContainText("120 kg");
 });
 
 test("a misspelt fabric is renamed from the ledger, and later purchases of the right name add to it", async ({
@@ -125,8 +115,8 @@ test("a misspelt fabric is renamed from the ledger, and later purchases of the r
 
   const row = page.getByRole("row").filter({ hasText: "Lycra Jersy" });
   await row.getByRole("button", { name: "Row actions" }).click();
-  await page.getByRole("menuitem", { name: "Open fabric ledger" }).click();
-  await page.getByRole("button", { name: "Edit fabric" }).click();
+  await page.getByRole("menuitem", { name: "Open Lycra Jersy" }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   const edit = page.getByRole("dialog", { name: "Edit fabric" });
   await expect(edit.getByRole("radio", { name: "Meter" })).toBeDisabled();
   await edit.getByLabel("Fabric name").fill("Lycra Jersey");

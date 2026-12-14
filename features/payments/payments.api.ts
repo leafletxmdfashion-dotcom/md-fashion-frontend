@@ -73,6 +73,7 @@ export interface LedgerEntry {
   label: string;
   /** Name of the business's own kind, for OTHER entries. */
   kindName: string | null;
+  kindId: string | null;
   amount: string;
   balance: string;
   description: string;
@@ -227,12 +228,16 @@ export const useCreateMoneyKind = () =>
       (await unwrap(api.post<ApiSuccess<{ kind: MoneyKind }>>("/payments/kinds", input))).kind,
   );
 
-export const useReverseEntry = () =>
+/** Replaces a payment, advance or other manual entry with the corrected one. */
+export const useEditEntry = () =>
   useFlowMutation(
-    async ({ id, reason }: { id: string; reason: string }) =>
-      (
-        await unwrap(
-          api.post<ApiSuccess<{ entry: { id: string } }>>(`/payments/entries/${id}/reverse`, { reason }, POSTING),
-        )
-      ).entry,
+    async ({ id, ...input }: EntryInput & { id: string }) =>
+      (await unwrap(api.patch<ApiSuccess<{ entry: { id: string } }>>(`/payments/entries/${id}`, input, POSTING)))
+        .entry,
   );
+
+/** Deletes a manual entry (an opposite entry on the same date; the pair is hidden from the ledger). */
+export const useDeleteEntry = () =>
+  useFlowMutation(async ({ id, reason }: { id: string; reason: string | null }) => {
+    await api.delete(`/payments/entries/${id}`, { data: { reason }, ...POSTING });
+  });

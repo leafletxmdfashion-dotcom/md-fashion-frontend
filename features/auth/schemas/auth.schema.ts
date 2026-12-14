@@ -1,8 +1,9 @@
 import { z } from "zod";
 
-// Client-side checks are for fast feedback only; the API re-validates everything
-// (including the breached/common-password policy, which only the server applies).
-export const PASSWORD_MIN_LENGTH = 12;
+import { PASSWORD_MIN_LENGTH, passwordProblem } from "../lib/password-rules";
+
+// Client-side checks are for fast feedback only; the API re-validates everything.
+export { PASSWORD_MIN_LENGTH };
 export const PASSWORD_MAX_LENGTH = 128;
 
 const email = z
@@ -14,8 +15,11 @@ const email = z
 
 const newPassword = z
   .string()
-  .min(PASSWORD_MIN_LENGTH, `Use at least ${PASSWORD_MIN_LENGTH} characters.`)
-  .max(PASSWORD_MAX_LENGTH, `Use at most ${PASSWORD_MAX_LENGTH} characters.`);
+  .max(PASSWORD_MAX_LENGTH, `Use at most ${PASSWORD_MAX_LENGTH} characters.`)
+  .superRefine((value, ctx) => {
+    const problem = passwordProblem(value);
+    if (problem) ctx.addIssue({ code: "custom", message: problem });
+  });
 
 const name = z.string().trim().min(1, "Name is required.").max(100, "Name is too long.");
 

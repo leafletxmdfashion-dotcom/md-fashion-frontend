@@ -1,10 +1,11 @@
 "use client";
 
-import { Loader2, PackagePlus, Plus, X } from "lucide-react";
+import { Eye, EyeOff, Loader2, PackagePlus, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { DataTable, useDataTableState, type DataColumn } from "@/components/data-table/data-table";
+import { RowMenuItems } from "@/components/row-menu";
 import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
 import { SuggestInput } from "@/components/form/suggest-input";
@@ -19,12 +20,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
-import { hasPermission } from "@/features/auth/lib/permissions";
+import { canCorrect, hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate, todayISO } from "@/features/fabric/lib/format";
 import { ItemPicker } from "@/features/production/components/item-tools";
 import { useArticleOptions } from "@/features/production/hooks/use-production";
@@ -34,7 +33,15 @@ import { moneyText } from "@/features/production/lib/format";
 import { ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 
-import { useCreateImport, useImport, useImports, useReverseImport, useVendors, type VendorImport } from "./godown.api";
+import {
+  useCreateImport,
+  useEditImport,
+  useImports,
+  useVendors,
+  type VendorImport,
+  type VendorImportDetail,
+} from "./godown.api";
+import { ImportFix } from "./import-page";
 import { ItemRowHint, sizeSuggestions, useItemByName } from "./item-stock";
 
 /** Sizes the factory uses, offered while typing; any size can be typed. */
@@ -291,24 +298,44 @@ function ImportItemCard({
  * each line shows the godown stock before and after. Pass `item` to start the bill with it (from
  * an item's page). Mount with a `key`.
  */
+/** A bill's lines as the form holds them: one card per item and rate, its sizes inside. */
+function groupsOf(bill: VendorImportDetail): ImportGroup[] {
+  const groups = new Map<string, ImportGroup>();
+
+  for (const line of bill.lines) {
+    const key = `${line.article.id}|${line.rate ?? ""}`;
+    const group = groups.get(key) ?? { key: nextKey++, item: line.article.name, rate: line.rate ?? "", sizes: [] };
+
+    group.sizes.push({ key: nextKey++, size: line.sizeLabel, quantity: String(line.quantity) });
+    groups.set(key, group);
+  }
+
+  return [...groups.values()];
+}
+
+/** Import items, or (with `editing`) fix a bill: vendor/bill no./notes in place, otherwise a new version. */
 export function ImportDialog({
   item,
+  editing,
   onOpenChange,
   onDone,
 }: {
   /** Item name to start the first line with. */
   item?: string;
+  editing?: VendorImportDetail;
   onOpenChange: (open: boolean) => void;
   onDone: (importId: string) => void;
 }) {
   const create = useCreateImport();
+  const edit = useEditImport();
+  const saving = editing ? edit : create;
   const vendors = useVendors();
   const articles = useArticleOptions();
-  const [vendor, setVendor] = useState("");
-  const [billNo, setBillNo] = useState("");
-  const [date, setDate] = useState(todayISO());
-  const [notes, setNotes] = useState("");
-  const [groups, setGroups] = useState<ImportGroup[]>(() => [emptyGroup(item)]);
+  const [vendor, setVendor] = useState(editing?.vendor ?? "");
+  const [billNo, setBillNo] = useState(editing?.billNo ?? "");
+  const [date, setDate] = useState(editing?.date ?? todayISO());
+  const [notes, setNotes] = useState(editing?.notes ?? "");
+  const [groups, setGroups] = useState<ImportGroup[]>(() => (editing ? groupsOf(editing) : [emptyGroup(item)]));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -364,7 +391,7 @@ export function ImportDialog({
     if (Object.keys(next).length > 0) return;
 
     try {
-      const created = await create.mutateAsync({
+      const input = {
         importDate: date,
         vendor: vendor.trim(),
         billNo: billNo.trim() || null,
@@ -380,10 +407,13 @@ export function ImportDialog({
             rate: Number(group.rate),
           };
         }),
-      });
+      };
+      const created = editing ? await edit.mutateAsync({ id: editing.id, ...input }) : await create.mutateAsync(input);
 
       toast.success(
-        `${created.code}: ${created.pieces.toLocaleString("en-IN")} pieces from ${created.vendor} in the godown.`,
+        editing
+          ? `${created.code} saved.`
+          : `${created.code}: ${created.pieces.toLocaleString("en-IN")} pieces from ${created.vendor} in the godown.`,
       );
       onDone(created.id);
       onOpenChange(false);
@@ -418,10 +448,11 @@ export function ImportDialog({
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-4xl">
         <DialogHeader>
-          <DialogTitle>Import items</DialogTitle>
+          <DialogTitle>{editing ? `Edit import ${editing.code}` : "Import items"}</DialogTitle>
           <DialogDescription>
-            Finished items bought from another vendor. They go straight into the godown with the factory&apos;s own
-            stock and are dispatched the same way.
+            {editing
+              ? "Vendor, bill no. and notes change in place. A new date, item, size, quantity or rate saves a new version; the old one stays in the history."
+              : "Finished items bought from another vendor. They go straight into the godown with the factory's own stock and are dispatched the same way."}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-5">
@@ -509,163 +540,13 @@ export function ImportDialog({
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={create.isPending}>
-                {create.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <PackagePlus aria-hidden />}
-                Add to godown
+              <Button type="submit" disabled={saving.isPending}>
+                {saving.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <PackagePlus aria-hidden />}
+                {editing ? "Save changes" : "Add to godown"}
               </Button>
             </div>
           </DialogFooter>
         </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-/** One import: the bill, its lines and reversing it. */
-export function ImportDetail({ id, onOpenChange }: { id: string; onOpenChange: (open: boolean) => void }) {
-  const { data: user } = useCurrentUser();
-  const season = useSeason();
-  const found = useImport(id, season?.archive ? season.season?.id : undefined);
-  const reverse = useReverseImport();
-  const [reversing, setReversing] = useState(false);
-  const [reason, setReason] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const canReverse = hasPermission(user, "godown.import");
-  const data = found.data;
-
-  const submit = async () => {
-    if (reason.trim().length < 3) return setError("Give a reason (at least 3 characters).");
-
-    try {
-      const done = await reverse.mutateAsync({ id, reason: reason.trim() });
-
-      toast.success(`${done.code} reversed. Its pieces are out of the godown.`);
-      setReversing(false);
-      setError(null);
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : "Could not reverse.");
-    }
-  };
-
-  return (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{data ? `${data.code} · ${data.vendor}` : "Import"}</DialogTitle>
-          <DialogDescription>
-            {data
-              ? `${formatDate(data.date)}${data.billNo ? ` · bill ${data.billNo}` : ""} · by ${data.createdBy}`
-              : "Loading the import…"}
-          </DialogDescription>
-        </DialogHeader>
-
-        {!data ? (
-          <Skeleton className="h-40" />
-        ) : (
-          <div className="grid gap-4 text-[13px]">
-            <div className="overflow-x-auto rounded-lg border">
-              <table className="w-full">
-                <thead className="bg-muted/40 text-xs text-muted-foreground">
-                  <tr>
-                    <th className="px-3 py-2 text-left font-medium">Item</th>
-                    <th className="px-3 py-2 text-left font-medium">Size</th>
-                    <th className="px-3 py-2 text-right font-medium">Pieces</th>
-                    {data.amount !== null ? (
-                      <>
-                        <th className="px-3 py-2 text-right font-medium">Rate</th>
-                        <th className="px-3 py-2 text-right font-medium">Amount</th>
-                      </>
-                    ) : null}
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {data.lines.map((line) => (
-                    <tr key={`${line.article.id}|${line.sizeLabel}`}>
-                      <td className="px-3 py-1.5 font-medium">{line.article.name}</td>
-                      <td className="px-3 py-1.5">{line.sizeLabel}</td>
-                      <td className="px-3 py-1.5 text-right tabular-nums">{line.quantity}</td>
-                      {data.amount !== null ? (
-                        <>
-                          <td className="px-3 py-1.5 text-right tabular-nums">
-                            {line.rate !== null ? moneyText(line.rate) : ""}
-                          </td>
-                          <td className="px-3 py-1.5 text-right tabular-nums">
-                            {line.amount !== null ? moneyText(line.amount) : ""}
-                          </td>
-                        </>
-                      ) : null}
-                    </tr>
-                  ))}
-                  <tr className="font-semibold">
-                    <td className="px-3 py-2" colSpan={2}>
-                      Total
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums">{data.pieces}</td>
-                    {data.amount !== null ? (
-                      <>
-                        <td />
-                        <td className="px-3 py-2 text-right tabular-nums">{moneyText(data.amount)}</td>
-                      </>
-                    ) : null}
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            {data.notes ? <p className="rounded-md bg-muted px-3 py-2">{data.notes}</p> : null}
-
-            {data.reversal ? (
-              <FormAlert>
-                Reversed {formatDate(todayISO(new Date(data.reversal.at)))}
-                {data.reversal.by ? ` by ${data.reversal.by}` : ""}: {data.reversal.reason}
-              </FormAlert>
-            ) : null}
-
-            {reversing ? (
-              <div className="grid gap-3 rounded-lg border p-3">
-                {error ? <FormAlert>{error}</FormAlert> : null}
-                <Field
-                  id="import-reverse-reason"
-                  label="Why reverse?"
-                  description="Its pieces come out of the godown. Not possible while any of them have been dispatched."
-                >
-                  <Textarea
-                    id="import-reverse-reason"
-                    rows={2}
-                    maxLength={500}
-                    value={reason}
-                    onChange={(event) => setReason(event.target.value)}
-                  />
-                </Field>
-                <div className="flex justify-end gap-2">
-                  <Button type="button" variant="outline" onClick={() => setReversing(false)}>
-                    Keep it
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    disabled={reverse.isPending}
-                    onClick={() => void submit()}
-                  >
-                    {reverse.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-                    Reverse {data.code}
-                  </Button>
-                </div>
-              </div>
-            ) : null}
-          </div>
-        )}
-
-        <DialogFooter>
-          {data && canReverse && data.status === "POSTED" && !reversing ? (
-            <Button type="button" variant="outline" onClick={() => setReversing(true)}>
-              Reverse…
-            </Button>
-          ) : null}
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            Close
-          </Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -752,19 +633,13 @@ function importColumns(showMoney: boolean): DataColumn<VendorImport>[] {
 }
 
 /** The Imports tab: vendor bills put into the godown. */
-export function ImportsTable({
-  canImport,
-  onImport,
-  onOpen,
-}: {
-  canImport: boolean;
-  onImport: () => void;
-  onOpen: (importId: string) => void;
-}) {
+export function ImportsTable({ canImport, onImport }: { canImport: boolean; onImport: () => void }) {
   const { data: user } = useCurrentUser();
   const showMoney = hasPermission(user, "costing.view");
   const columns = importColumns(showMoney);
-  const table = useDataTableState(columns);
+  const table = useDataTableState(columns, ["deleted"]);
+  const showDeleted = table.filters.deleted === "1";
+  const [fixing, setFixing] = useState<{ id: string; action: "edit" | "delete" } | null>(null);
   const season = useSeason();
   const imports = useImports({
     ...table.params,
@@ -798,21 +673,56 @@ export function ImportsTable({
             : "Finished goods bought from other vendors appear here.",
         }}
         toolbarEnd={
-          canImport ? (
-            <Button variant="outline" onClick={onImport}>
-              <PackagePlus aria-hidden />
-              Import items
+          <>
+            <Button
+              variant={showDeleted ? "secondary" : "outline"}
+              aria-pressed={showDeleted}
+              onClick={() => table.setFilters({ deleted: showDeleted ? "" : "1" })}
+            >
+              {showDeleted ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+              {showDeleted ? "Hide deleted" : "Show deleted"}
             </Button>
-          ) : null
+            {canImport ? (
+              <Button variant="outline" onClick={onImport}>
+                <PackagePlus aria-hidden />
+                Import items
+              </Button>
+            ) : null}
+          </>
         }
-        onRowClick={(row) => onOpen(row.id)}
-        rowActions={(row) => <DropdownMenuItem onClick={() => onOpen(row.id)}>Open {row.code}</DropdownMenuItem>}
+        rowHref={(row) => `/godown/imports/${row.id}`}
+        rowActions={(row) => {
+          const editable = row.status === "POSTED" && !season?.archive && canCorrect(user, "godown.import", row);
+
+          return (
+            <RowMenuItems
+              items={[
+                { group: "open", label: `Open ${row.code}`, href: `/godown/imports/${row.id}` },
+                { group: "edit", label: "Edit", onSelect: () => setFixing({ id: row.id, action: "edit" }), hidden: !editable },
+                {
+                  group: "delete",
+                  label: "Delete",
+                  onSelect: () => setFixing({ id: row.id, action: "delete" }),
+                  hidden: !editable,
+                },
+              ]}
+            />
+          );
+        }}
       />
+      {fixing ? (
+        <ImportFix
+          key={`${fixing.action}:${fixing.id}`}
+          id={fixing.id}
+          action={fixing.action}
+          onDone={() => setFixing(null)}
+        />
+      ) : null}
       {data && data.summary.pieces > 0 ? (
         <p className="text-xs text-muted-foreground">
           {data.summary.pieces.toLocaleString("en-IN")} pieces from {data.summary.vendors}{" "}
           {data.summary.vendors === 1 ? "vendor" : "vendors"}
-          {data.summary.amount !== null ? `, ${moneyText(data.summary.amount)} in all` : ""} (reversed bills left out).
+          {data.summary.amount !== null ? `, ${moneyText(data.summary.amount)} in all` : ""} (deleted bills left out).
         </p>
       ) : null}
     </div>

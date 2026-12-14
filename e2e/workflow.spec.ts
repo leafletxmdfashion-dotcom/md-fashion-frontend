@@ -238,16 +238,17 @@ test("admin runs a lot from cutting to dispatch and pays the people", async ({ p
   await expect(page.getByText("−Rs 88.00").first()).toBeVisible();
   await expect(page.getByText("Balance · to receive")).toBeVisible();
 
-  // A wrong entry is reversed, not deleted.
+  // A wrong entry is deleted (the ledger keeps a linked reversal behind the scenes).
   await page
     .getByRole("row", { name: /Advance \/ loan/ })
     .getByRole("button", { name: /actions/i })
     .click();
-  await page.getByRole("menuitem", { name: "Reverse this entry" }).click();
-  await page.getByLabel("Reason").fill("Given by mistake");
-  await page.getByRole("button", { name: "Reverse", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  const confirm = page.getByRole("dialog", { name: /Delete this advance \/ loan\?/i });
+  await confirm.getByLabel("Reason (optional)").fill("Given by mistake");
+  await confirm.getByRole("button", { name: "Delete entry" }).click();
+  await expect(page.getByText(/Advance \/ loan of Rs 100\.00 deleted\./i)).toBeVisible();
   await expect(page.getByText("Balance · to pay")).toBeVisible();
-  await expect(page.getByText("Reversed", { exact: true }).filter({ visible: true }).first()).toBeVisible();
 });
 
 test("a karigar signs in and sees only their own ledger", async ({ page }) => {

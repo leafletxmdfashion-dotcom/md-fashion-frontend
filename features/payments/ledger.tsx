@@ -1,11 +1,12 @@
 "use client";
 
-import { ArrowDownLeft, ArrowUpRight, HandCoins, Receipt, ScrollText, Wallet } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Eye, EyeOff, HandCoins, ScrollText, Wallet } from "lucide-react";
 
 import { DataTable, useDataTableState, type DataColumn } from "@/components/data-table/data-table";
 import { StatCard, StatCardSkeleton } from "@/components/stat-card";
 import { StatusChip } from "@/components/status-chip";
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { RowMenuItems } from "@/components/row-menu";
+import { Button } from "@/components/ui/button";
 import { formatDate } from "@/features/fabric/lib/format";
 import { karigarCode, moneyText } from "@/features/production/lib/format";
 import { cn } from "@/lib/utils";
@@ -227,7 +228,8 @@ export function LedgerTable({
   useEntries,
   extra,
   showPerson,
-  onReverse,
+  onEdit,
+  onDelete,
   exportPath,
 }: {
   id: string;
@@ -235,12 +237,15 @@ export function LedgerTable({
   useEntries: (filters: Record<string, string | number | undefined>) => LedgerQuery;
   extra?: Record<string, string | undefined>;
   showPerson: boolean;
-  onReverse?: ((entry: LedgerEntry) => void) | undefined;
+  /** Payments, advances and other manual entries; absent without payments.manage. */
+  onEdit?: ((entry: LedgerEntry) => void) | undefined;
+  onDelete?: ((entry: LedgerEntry) => void) | undefined;
   /** Server CSV export path; the export uses the same filters (and person) as the list. */
   exportPath: string;
 }) {
   const columns = ledgerColumns(showPerson);
-  const table = useDataTableState(columns);
+  const table = useDataTableState(columns, ["deleted"]);
+  const showDeleted = table.filters.deleted === "1";
   const ledger = useEntries({
     ...table.params,
     ...extra,
@@ -271,18 +276,32 @@ export function LedgerTable({
         }}
         exportPath={exportPath}
         exportParams={{ ...table.params, ...extra }}
+        toolbarEnd={
+          <Button
+            variant={showDeleted ? "secondary" : "outline"}
+            aria-pressed={showDeleted}
+            onClick={() => table.setFilters({ deleted: showDeleted ? "" : "1" })}
+          >
+            {showDeleted ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+            {showDeleted ? "Hide deleted" : "Show deleted"}
+          </Button>
+        }
         rowActions={
-          onReverse
+          onEdit && onDelete
             ? (row) =>
                 row.reversible ? (
-                  <DropdownMenuItem onClick={() => onReverse(row)}>
-                    <Receipt aria-hidden />
-                    Reverse this entry
-                  </DropdownMenuItem>
+                  <RowMenuItems
+                    items={[
+                      { group: "edit", label: "Edit", onSelect: () => onEdit(row) },
+                      { group: "delete", label: "Delete", onSelect: () => onDelete(row) },
+                    ]}
+                  />
                 ) : (
-                  <DropdownMenuItem disabled>
-                    {row.sourceType === "MANUAL" ? "Already reversed" : "Reversed from its own document"}
-                  </DropdownMenuItem>
+                  <p className="px-2 py-1.5 text-xs text-muted-foreground">
+                    {row.sourceType === "MANUAL"
+                      ? "Deleted entries can't be changed."
+                      : "Earnings change with their own work entry."}
+                  </p>
                 )
             : undefined
         }

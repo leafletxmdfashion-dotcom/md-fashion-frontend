@@ -1,29 +1,29 @@
 "use client";
 
-import { Layers, PackagePlus, Plus, ReceiptText, SlidersHorizontal, Wallet } from "lucide-react";
-import Link from "next/link";
+import { Eye, EyeOff, Layers, PackagePlus, Plus, ReceiptText, Wallet } from "lucide-react";
 import { useState } from "react";
+import { toast } from "sonner";
+
+import { DeleteDialog } from "@/components/corrections/delete-dialog";
+import { RowMenuItems } from "@/components/row-menu";
 
 import { DataTable, useDataTableState, type DataColumn } from "@/components/data-table/data-table";
 import { StatCard, StatCardSkeleton } from "@/components/stat-card";
 import { StatusChip } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
-import { hasPermission } from "@/features/auth/lib/permissions";
+import { canCorrect, hasPermission } from "@/features/auth/lib/permissions";
 import { cn } from "@/lib/utils";
 import { CarriedChip } from "@/features/seasons/carried-chip";
 import { NeedsSeason } from "@/features/seasons/season-gate";
 
-import { useFabricOptions, useInwards } from "../hooks/use-fabric";
+import { useDeleteInward, useFabricOptions, useInwards } from "../hooks/use-fabric";
 import { formatDate, formatMoney, formatQty, inwardNumber, UNIT_LABEL } from "../lib/format";
 import type { FabricUnit, Inward } from "../types/fabric.types";
 import { AddBillDialog } from "./add-bill-dialog";
-import { AdjustStockDialog } from "./adjust-stock-dialog";
-import { EditFabricDialog } from "./edit-fabric-dialog";
+import { EditInwardDialog } from "./edit-inward-dialog";
 import { FabricCombobox } from "./fabric-combobox";
 import { FabricPage } from "./fabric-page";
-import { InwardDetailSheet } from "./inward-detail-sheet";
 import { InwardFormDialog } from "./inward-form-dialog";
 
 const COLUMNS: DataColumn<Inward>[] = [
@@ -130,17 +130,10 @@ const COLUMNS: DataColumn<Inward>[] = [
     id: "status",
     header: "Status",
     sortable: true,
-    filter: {
-      type: "enum",
-      options: [
-        { value: "posted", label: "Posted" },
-        { value: "reversed", label: "Reversed" },
-      ],
-    },
     skeleton: { width: "w-14" },
     cell: (inward) =>
       inward.reversal ? (
-        <StatusChip tone="danger">Reversed</StatusChip>
+        <StatusChip tone="danger">Deleted</StatusChip>
       ) : inward.billStatus === "PENDING" ? (
         <StatusChip tone="warning">Bill pending</StatusChip>
       ) : (
@@ -155,28 +148,29 @@ const COLUMNS_WITHOUT_COST = COLUMNS.filter((column) => column.id !== "rate" && 
 
 export function InwardList() {
   const { data: user } = useCurrentUser();
-  const table = useDataTableState(COLUMNS, ["fabricId", "billStatus"]);
+  const table = useDataTableState(COLUMNS, ["fabricId", "billStatus", "deleted"]);
   const inwards = useInwards({ ...table.params, page: table.page, pageSize: table.pageSize });
   const fabrics = useFabricOptions();
   // `key` remounts the dialog so each open starts fresh.
+  const remove = useDeleteInward();
   const [dialog, setDialog] = useState<{
-    kind: "purchase" | "adjust" | "edit" | "bill";
-    fabricId?: string;
+    kind: "purchase" | "edit" | "delete" | "bill";
     inward?: Inward;
-    key: number;
+    key: number | string;
   } | null>(null);
-  const [selected, setSelected] = useState<Inward | null>(null);
   const close = (open: boolean) => {
     if (!open) setDialog(null);
   };
 
   const canPost = hasPermission(user, "fabric.inward");
-  const canAdjust = hasPermission(user, "fabric.adjust");
-  const canManage = hasPermission(user, "fabric.manage");
   const canSeeCost = hasPermission(user, "costing.view");
   // The bill is a price: adding it needs See prices & costs as well as Add purchases.
   const canBill = canPost && canSeeCost;
   const waitingOnly = table.filters.billStatus === "PENDING";
+  const showDeleted = table.filters.deleted === "1";
+  // Keyed by row: each open of a row's dialog starts fresh.
+  const open = (kind: "edit" | "delete" | "bill", inward: Inward) =>
+    setDialog({ kind, inward, key: `${kind}:${inward.id}` });
   const data = inwards.data;
   const quantities = Object.entries(data?.totalQuantity ?? {}) as [FabricUnit, number][];
   const pickedFabric = fabrics.data?.find((fabric) => fabric.id === table.filters.fabricId);
@@ -188,15 +182,6 @@ export function InwardList() {
       description="Fabric received from suppliers. Adding a purchase creates the fabric if it is new and adds it to stock through the ledger."
       actions={
         <NeedsSeason>
-        {canAdjust ? (
-          <Button
-            variant="outline"
-            onClick={() => setDialog({ kind: "adjust", fabricId: table.filters.fabricId, key: Date.now() })}
-          >
-            <SlidersHorizontal aria-hidden />
-            Adjust stock
-          </Button>
-        ) : null}
         {canPost ? (
           <Button onClick={() => setDialog({ kind: "purchase", key: Date.now() })}>
             <Plus aria-hidden />
@@ -305,36 +290,43 @@ export function InwardList() {
                   </span>
                 </Button>
               ) : null}
+              <Button
+                variant={showDeleted ? "secondary" : "outline"}
+                aria-pressed={showDeleted}
+                onClick={() => table.setFilters({ deleted: showDeleted ? "" : "1" })}
+              >
+                {showDeleted ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+                {showDeleted ? "Hide deleted" : "Show deleted"}
+              </Button>
             </>
           }
-          onRowClick={setSelected}
-          rowActions={(inward) => (
-            <>
-              <DropdownMenuItem onClick={() => setSelected(inward)}>View details</DropdownMenuItem>
-              {canBill && inward.billStatus === "PENDING" && !inward.reversal ? (
-                <DropdownMenuItem onClick={() => setDialog({ kind: "bill", inward, key: Date.now() })}>
-                  Add bill
-                </DropdownMenuItem>
-              ) : null}
-              <DropdownMenuItem render={<Link href={`/fabric/ledger?fabric=${inward.fabric.id}`} />}>
-                Open fabric ledger
-              </DropdownMenuItem>
-              {canAdjust ? (
-                <DropdownMenuItem
-                  onClick={() => setDialog({ kind: "adjust", fabricId: inward.fabric.id, key: Date.now() })}
-                >
-                  Adjust {inward.fabric.name} stock
-                </DropdownMenuItem>
-              ) : null}
-              {canManage ? (
-                <DropdownMenuItem
-                  onClick={() => setDialog({ kind: "edit", fabricId: inward.fabric.id, key: Date.now() })}
-                >
-                  Edit fabric details
-                </DropdownMenuItem>
-              ) : null}
-            </>
-          )}
+          rowHref={(inward) => `/fabric/purchases/${inward.id}`}
+          rowActions={(inward) => {
+            const editable = !inward.reversal && canCorrect(user, "fabric.reverse", inward);
+
+            return (
+              <RowMenuItems
+                items={[
+                  { group: "open", label: "Open purchase", href: `/fabric/purchases/${inward.id}` },
+                  {
+                    group: "goto",
+                    label: `Open ${inward.fabric.name}`,
+                    icon: Layers,
+                    href: `/fabric/${inward.fabric.id}`,
+                  },
+                  {
+                    group: "workflow",
+                    label: "Add bill",
+                    icon: ReceiptText,
+                    onSelect: () => open("bill", inward),
+                    hidden: !(canBill && inward.billStatus === "PENDING" && !inward.reversal),
+                  },
+                  { group: "edit", label: "Edit", onSelect: () => open("edit", inward), hidden: !editable },
+                  { group: "delete", label: "Delete", onSelect: () => open("delete", inward), hidden: !editable },
+                ]}
+              />
+            );
+          }}
         />
       </div>
 
@@ -344,27 +336,26 @@ export function InwardList() {
       {dialog?.kind === "bill" && dialog.inward ? (
         <AddBillDialog key={dialog.key} inward={dialog.inward} onOpenChange={close} />
       ) : null}
-      {dialog?.kind === "edit" && dialog.fabricId ? (
-        <EditFabricDialog key={dialog.key} open onOpenChange={close} fabricId={dialog.fabricId} />
+      {dialog?.kind === "edit" && dialog.inward ? (
+        <EditInwardDialog key={dialog.key} inward={dialog.inward} showPrice={canSeeCost} onOpenChange={close} />
       ) : null}
-      {dialog?.kind === "adjust" ? (
-        <AdjustStockDialog key={dialog.key} open onOpenChange={close} fabricId={dialog.fabricId} />
+      {dialog?.kind === "delete" && dialog.inward ? (
+        <DeleteDialog
+          key={dialog.key}
+          kind="inward"
+          id={dialog.inward.id}
+          title={`Delete purchase ${inwardNumber(dialog.inward.number)}?`}
+          confirmLabel="Delete purchase"
+          onOpenChange={close}
+          onDelete={async (reason) => {
+            const number = inwardNumber(dialog.inward!.number);
+            await remove.mutateAsync({ id: dialog.inward!.id, reason });
+            toast.success(`${number} deleted.`);
+            setDialog(null);
+          }}
+          onUndone={(count) => toast.success(`${count} entries undone.`)}
+        />
       ) : null}
-      <InwardDetailSheet
-        inward={selected}
-        canReverse={hasPermission(user, "fabric.reverse")}
-        onAddBill={
-          canBill
-            ? (inward) => {
-                setSelected(null);
-                setDialog({ kind: "bill", inward, key: Date.now() });
-              }
-            : undefined
-        }
-        onOpenChange={(open) => {
-          if (!open) setSelected(null);
-        }}
-      />
     </FabricPage>
   );
 }

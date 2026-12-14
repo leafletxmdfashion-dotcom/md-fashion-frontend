@@ -27,6 +27,14 @@ export function useFabric(id: string | undefined) {
   });
 }
 
+export function useFabricOverview(id: string) {
+  return useQuery({ queryKey: fabricKeys.overview(id), queryFn: ({ signal }) => fabricApi.overview(id, signal) });
+}
+
+export function useInward(id: string) {
+  return useQuery({ queryKey: fabricKeys.inward(id), queryFn: ({ signal }) => fabricApi.inward(id, signal) });
+}
+
 export function useInwards(filters: InwardFilters) {
   return useQuery({
     queryKey: fabricKeys.inwards(filters),
@@ -61,18 +69,23 @@ function useFabricMutation<TInput, TResult>(mutationFn: (input: TInput) => Promi
 }
 
 export const useUpdateFabric = () => useFabricMutation(fabricApi.update);
-export const useAdjustStock = () => useFabricMutation(fabricApi.adjust);
 export const useCreateInward = () => useFabricMutation(fabricApi.createInward);
-export const useReverseInward = () => useFabricMutation(fabricApi.reverseInward);
-/** Adding a bill can re-cost cutting done meanwhile, so production figures refresh too. */
-export function useAddBill() {
+
+/** Bills, edits and deletes can re-cost cutting, so production figures and history refresh too. */
+function useCostingMutation<TInput, TResult>(mutationFn: (input: TInput) => Promise<TResult>) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: fabricApi.addBill,
+    mutationFn,
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: fabricKeys.all });
       void queryClient.invalidateQueries({ queryKey: ["production"] });
+      void queryClient.invalidateQueries({ queryKey: ["history"] });
+      void queryClient.invalidateQueries({ queryKey: ["corrections"] });
     },
   });
 }
+
+export const useAddBill = () => useCostingMutation(fabricApi.addBill);
+export const useEditInward = () => useCostingMutation(fabricApi.editInward);
+export const useDeleteInward = () => useCostingMutation(fabricApi.deleteInward);

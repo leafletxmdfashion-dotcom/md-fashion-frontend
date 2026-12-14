@@ -56,7 +56,7 @@ function seasonList(seasons: Season[]): SeasonList {
     seasons,
     current: seasons.find((season) => season.status === "OPEN") ?? null,
     next: {
-      earliestStart: last?.endDate ?? null,
+      lastEnd: last?.endDate ?? null,
       suggestedStart: last?.endDate ?? "2026-12-10",
       firstPosting: null,
       lastName: last?.name ?? null,

@@ -59,7 +59,9 @@ test("fabric received before its bill is billed later from the purchase", async 
   await bill.getByLabel("Rate on the bill").fill("380");
   await bill.getByRole("button", { name: "Save bill" }).click();
   await expect(page.getByText(/billed at Rs 380\.00\/kg/)).toBeVisible();
-  await page.keyboard.press("Escape");
+  // The purchase page shows the amount at once, and so does the register.
+  await expect(page.getByRole("main")).toContainText("Rs 15,200.00");
+  await page.goto("/fabric/purchases");
   await expect(page.getByRole("row", { name: /Later Lycra/ })).toContainText("Rs 15,200.00");
 });
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { Calculator, CircleHelp, IndianRupee, Layers, Lock, PackageCheck } from "lucide-react";
+import { Calculator, CircleHelp, IndianRupee, Layers, Lock, PackageCheck, Plus, Shirt } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect } from "react";
 
@@ -9,7 +9,7 @@ import { Page } from "@/components/page-header";
 import { StatCard, StatCardSkeleton } from "@/components/stat-card";
 import { StatusChip } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { RowMenuItems } from "@/components/row-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -389,14 +389,19 @@ export function CostingPage() {
               exportPath="/costing/lots/export"
               onRowClick={open}
               rowActions={(lot) => (
-                <>
-                  <DropdownMenuItem onClick={() => open(lot)}>Open cost sheet</DropdownMenuItem>
-                  {lot.status === "ACTIVE" ? (
-                    <DropdownMenuItem onClick={() => router.push(`/costing/${lot.id}?do=add`)}>
-                      Add a cost
-                    </DropdownMenuItem>
-                  ) : null}
-                </>
+                <RowMenuItems
+                  items={[
+                    { group: "open", label: "Open cost sheet", onSelect: () => open(lot) },
+                    { group: "goto", label: "Pieces in stitching", icon: Shirt, href: `/stitching?lotId=${lot.id}` },
+                    {
+                      group: "workflow",
+                      label: "Add a cost",
+                      icon: Plus,
+                      href: `/costing/${lot.id}?do=add`,
+                      hidden: lot.status !== "ACTIVE",
+                    },
+                  ]}
+                />
               )}
             />
           </section>

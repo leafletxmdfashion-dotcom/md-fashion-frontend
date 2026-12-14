@@ -74,12 +74,14 @@ export function Metrics({ items, className }: { items: (MetricItem | null | fals
         className,
       )}
     >
-      {shown.map((item) => (
+      {shown.map((item, index) => (
         <div
           key={item.label}
           className={cn(
             "flex min-w-0 flex-col gap-1 rounded-lg px-4 py-3.5",
-            item.emphasis ? "bg-primary text-primary-foreground" : "bg-surface-subtle",
+            // An odd count on two columns: the first tile takes the full row, so none is left alone.
+            index === 0 && shown.length % 2 === 1 && "col-span-2 lg:col-span-1",
+            item.emphasis ? "border border-primary bg-primary text-primary-foreground shadow-xs" : "border bg-card shadow-xs",
           )}
         >
           <dt className={cn("text-[13px]", item.emphasis ? "text-primary-foreground/75" : "text-muted-foreground")}>
@@ -145,10 +147,14 @@ export function Panel({
         </div>
         {action ? <div className="flex flex-wrap items-center gap-2">{action}</div> : null}
       </header>
-      <div className="grid gap-5 p-4 sm:p-5">{children}</div>
+      <div data-slot="panel-body" className="grid gap-5 p-4 sm:p-5">
+        {children}
+      </div>
     </section>
   );
 }
+
+const OP_WORD = { "+": "plus", "−": "minus" } as const;
 
 /** Opening + earned − kharcha (± other) = Nikla, as a row of terms so the sum can be checked by eye. */
 export function Equation({
@@ -169,7 +175,7 @@ export function Equation({
           ) : null}
           <div className="min-w-0 flex-1 rounded-lg bg-surface-subtle px-3.5 py-2.5">
             <p className="truncate text-xs text-muted-foreground">
-              {term.op === "−" ? <span className="sr-only">minus </span> : term.op ? <span className="sr-only">plus </span> : null}
+              {term.op ? <span className="sr-only">{OP_WORD[term.op]} </span> : null}
               {term.label}
             </p>
             <p className="truncate font-semibold tabular-nums">{term.value}</p>

@@ -2,11 +2,13 @@
 
 import {
   ArrowLeft,
+  Banknote,
   HandCoins,
   History,
   Layers,
   Loader2,
   Plus,
+  ReceiptText,
   Scale,
   TrendingDown,
   TrendingUp,
@@ -17,6 +19,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { DeleteDialog } from "@/components/corrections/delete-dialog";
 import { DataTable, useDataTableState, type DataColumn } from "@/components/data-table/data-table";
 import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
@@ -33,7 +36,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { RowMenuItems } from "@/components/row-menu";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -62,7 +65,8 @@ import {
   usePeople,
   usePersonAccount,
   useRecordEntry,
-  useReverseEntry,
+  useDeleteEntry,
+  useEditEntry,
   type LedgerEntry,
   type ManualType,
   type PersonRow,
@@ -72,34 +76,50 @@ const MONEY = /^\d{1,8}(\.\d{1,2})?$/;
 
 const categoryLabel = (category: string) => CATEGORY_LABEL[category as KarigarCategory] ?? category;
 
+/** The note typed with an entry: what its description holds after the kind and category. */
+function noteOf(entry: LedgerEntry): string {
+  const parts = entry.description.split(" · ");
+  return parts.slice(entry.category ? 2 : 1).join(" · ");
+}
+
+/** Record money, or (with `editing`) fix a payment, advance or other manual entry. */
 function RecordDialog({
   personId,
   type: initialType,
+  editing,
   onOpenChange,
 }: {
   personId: string;
   type: ManualType;
+  editing?: LedgerEntry;
   onOpenChange: (open: boolean) => void;
 }) {
   const people = useKarigarOptions();
   const record = useRecordEntry();
+  const update = useEditEntry();
+  const saving = editing ? update : record;
   const [karigarId, setKarigarId] = useState(personId);
   const { data: user } = useCurrentUser();
   const kinds = useMoneyKinds();
-  const [choice, setChoice] = useState<KindChoice>(initialType);
-  const [amount, setAmount] = useState("");
-  const [date, setDate] = useState(todayISO());
-  const [method, setMethod] = useState<"CASH" | "BANK" | "WALLET">("CASH");
-  const [category, setCategory] = useState("");
-  const [reference, setReference] = useState("");
-  const [note, setNote] = useState("");
+  const [choice, setChoice] = useState<KindChoice>(
+    editing ? (editing.kindId ? `kind:${editing.kindId}` : (editing.type as ManualType)) : initialType,
+  );
+  const [amount, setAmount] = useState(editing ? String(Math.abs(Number(editing.amount))) : "");
+  const [date, setDate] = useState(editing?.date ?? todayISO());
+  const [method, setMethod] = useState<"CASH" | "BANK" | "WALLET">(editing?.method ?? "CASH");
+  const [category, setCategory] = useState(editing?.category ?? "");
+  const [reference, setReference] = useState(editing?.reference ?? "");
+  const [note, setNote] = useState(editing ? noteOf(editing) : "");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const account = usePersonAccount(karigarId || undefined);
   // A just-added kind is put into the cached list before it is chosen, so this only falls back while loading.
   const spec = kindSpec(choice, kinds.data ?? []) ?? { ...ENTRY_TYPES.PAYMENT, movesMoney: true };
   const movesMoney = spec.movesMoney;
-  const current = Number(account.data?.summary?.balance ?? 0);
+  // Editing: the balance without the entry being fixed (it is replaced, not added to).
+  const current =
+    Number(account.data?.summary?.balance ?? 0) -
+    (editing && editing.karigar.id === karigarId ? Number(editing.amount) : 0);
   const typed = MONEY.test(amount.trim()) ? Number(amount) : null;
   const after = typed === null ? null : Math.round((current + spec.sign * typed) * 100) / 100;
   // Active people, plus the one chosen if inactive (they may still have money to settle).
@@ -133,7 +153,7 @@ function RecordDialog({
     if (Object.keys(next).length > 0 || typed === null) return;
 
     try {
-      await record.mutateAsync({
+      const input = {
         karigarId,
         ...(choice.startsWith("kind:") ? { kindId: choice.slice("kind:".length) } : { type: choice as ManualType }),
         amount: typed,
@@ -142,8 +162,13 @@ function RecordDialog({
         category: category.trim() || null,
         reference: reference.trim() || null,
         note: note.trim() || null,
-      });
-      toast.success(`${spec.label} of ${moneyText(typed)} recorded for ${person?.name ?? "the person"}.`);
+      };
+
+      if (editing) await update.mutateAsync({ id: editing.id, ...input });
+      else await record.mutateAsync(input);
+      toast.success(
+        `${spec.label} of ${moneyText(typed)} ${editing ? "saved" : "recorded"} for ${person?.name ?? "the person"}.`,
+      );
       onOpenChange(false);
     } catch (caught) {
       const apiError = caught instanceof ApiError ? caught : null;
@@ -159,7 +184,7 @@ function RecordDialog({
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>Record money</DialogTitle>
+          <DialogTitle>{editing ? "Edit entry" : "Record money"}</DialogTitle>
           <DialogDescription>
             Payments, advances, expenses and credits update the person&apos;s balance at once.
           </DialogDescription>
@@ -300,59 +325,9 @@ function RecordDialog({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={record.isPending}>
-              {record.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-              Record {choice.startsWith("kind:") ? spec.label : spec.label.toLowerCase()}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function ReverseDialog({ entry, onOpenChange }: { entry: LedgerEntry; onOpenChange: (open: boolean) => void }) {
-  const reverse = useReverseEntry();
-  const [reason, setReason] = useState("");
-  const [error, setError] = useState<string | null>(null);
-
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
-
-    if (reason.trim().length < 3) return setError("Give a reason (at least 3 characters).");
-
-    try {
-      await reverse.mutateAsync({ id: entry.id, reason: reason.trim() });
-      toast.success(`${entry.label} of ${moneyText(Math.abs(Number(entry.amount)))} reversed.`);
-      onOpenChange(false);
-    } catch (caught) {
-
-      setError(caught instanceof ApiError ? caught.message : "Could not reverse.");
-    }
-  };
-
-  return (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Reverse this entry?</DialogTitle>
-          <DialogDescription>
-            {entry.karigar.name} · {entry.label} · {moneyText(Math.abs(Number(entry.amount)))} on{" "}
-            {formatDate(entry.date)}. An opposite entry is added; nothing is deleted.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-4">
-          {error ? <FormAlert>{error}</FormAlert> : null}
-          <Field id="reverse-reason" label="Reason">
-            <Input id="reverse-reason" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
-          </Field>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Keep it
-            </Button>
-            <Button type="submit" variant="destructive" disabled={reverse.isPending}>
-              {reverse.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-              Reverse
+            <Button type="submit" disabled={saving.isPending}>
+              {saving.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
+              {editing ? "Save changes" : `Record ${choice.startsWith("kind:") ? spec.label : spec.label.toLowerCase()}`}
             </Button>
           </DialogFooter>
         </form>
@@ -541,16 +516,32 @@ function PeopleTable({
         exportPath="/payments/people/export"
         onRowClick={(row) => onOpen(row.id)}
         rowActions={(row) => (
-          <>
-            <DropdownMenuItem onClick={() => onOpen(row.id)}>Open ledger</DropdownMenuItem>
-            {canManage ? (
-              <>
-                <DropdownMenuItem onClick={() => onRecord(row.id, "PAYMENT")}>Record payment</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => onRecord(row.id, "ADVANCE")}>Give advance / loan</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => onRecord(row.id, "EXPENSE")}>Record expense</DropdownMenuItem>
-              </>
-            ) : null}
-          </>
+          <RowMenuItems
+            items={[
+              { group: "open", label: "Open ledger", onSelect: () => onOpen(row.id) },
+              {
+                group: "workflow",
+                label: "Record payment",
+                icon: Banknote,
+                onSelect: () => onRecord(row.id, "PAYMENT"),
+                hidden: !canManage,
+              },
+              {
+                group: "workflow",
+                label: "Give advance / loan",
+                icon: HandCoins,
+                onSelect: () => onRecord(row.id, "ADVANCE"),
+                hidden: !canManage,
+              },
+              {
+                group: "workflow",
+                label: "Record expense",
+                icon: ReceiptText,
+                onSelect: () => onRecord(row.id, "EXPENSE"),
+                hidden: !canManage,
+              },
+            ]}
+          />
         )}
       />
     </div>
@@ -562,13 +553,13 @@ function PersonView({
   canManage,
   onBack,
   onRecord,
-  onReverse,
+  onFix,
 }: {
   id: string;
   canManage: boolean;
   onBack: () => void;
   onRecord: (type: ManualType) => void;
-  onReverse: (entry: LedgerEntry) => void;
+  onFix: (entry: LedgerEntry, action: "edit" | "delete") => void;
 }) {
   const view = useSeason();
   // A season shown (not "All seasons"): that season's figures, and the balance it opened with.
@@ -645,7 +636,8 @@ function PersonView({
         useEntries={useLedger}
         extra={{ karigarId: id }}
         showPerson={false}
-        onReverse={canManage ? onReverse : undefined}
+        onEdit={canManage ? (entry) => onFix(entry, "edit") : undefined}
+        onDelete={canManage ? (entry) => onFix(entry, "delete") : undefined}
         exportPath="/payments/ledger/export"
       />
     </div>
@@ -662,7 +654,9 @@ export function PaymentsPage() {
     type: ManualType;
     key: number;
   } | null>(null);
-  const [reversing, setReversing] = useState<LedgerEntry | null>(null);
+  const [fixing, setFixing] = useState<{ entry: LedgerEntry; action: "edit" | "delete" } | null>(null);
+  const deleteEntry = useDeleteEntry();
+  const fix = (entry: LedgerEntry, action: "edit" | "delete") => setFixing({ entry, action });
   const tab = filters.tab === "entries" ? "entries" : "balances";
   const seasonAction = useSeasonAction();
   // From the header, a person's page and the row menus alike: with no season open, it asks first.
@@ -725,7 +719,7 @@ export function PaymentsPage() {
               canManage={canManage}
               onBack={() => setFilters({ person: "" })}
               onRecord={(type) => openRecord(filters.person!, type)}
-              onReverse={setReversing}
+              onFix={fix}
             />
           ) : (
             <>
@@ -742,7 +736,8 @@ export function PaymentsPage() {
                   id="payments-ledger"
                   useEntries={useLedger}
                   showPerson
-                  onReverse={canManage ? setReversing : undefined}
+                  onEdit={canManage ? (entry) => fix(entry, "edit") : undefined}
+                  onDelete={canManage ? (entry) => fix(entry, "delete") : undefined}
                   exportPath="/payments/ledger/export"
                 />
               )}
@@ -772,8 +767,29 @@ export function PaymentsPage() {
             onOpenChange={(open) => (open ? undefined : setRecord(null))}
           />
         ) : null}
-        {reversing ? (
-          <ReverseDialog entry={reversing} onOpenChange={(open) => (open ? undefined : setReversing(null))} />
+        {fixing?.action === "edit" ? (
+          <RecordDialog
+            key={`edit:${fixing.entry.id}`}
+            personId={fixing.entry.karigar.id}
+            type="PAYMENT"
+            editing={fixing.entry}
+            onOpenChange={(open) => (open ? undefined : setFixing(null))}
+          />
+        ) : null}
+        {fixing?.action === "delete" ? (
+          <DeleteDialog
+            key={`delete:${fixing.entry.id}`}
+            kind="ledgerEntry"
+            id={fixing.entry.id}
+            title={`Delete this ${fixing.entry.label.toLowerCase()}?`}
+            confirmLabel="Delete entry"
+            onOpenChange={(open) => (open ? undefined : setFixing(null))}
+            onDelete={async (reason) => {
+              await deleteEntry.mutateAsync({ id: fixing.entry.id, reason });
+              toast.success(`${fixing.entry.label} of ${moneyText(Math.abs(Number(fixing.entry.amount)))} deleted.`);
+              setFixing(null);
+            }}
+          />
         ) : null}
       </Page>
     </RequirePermission>

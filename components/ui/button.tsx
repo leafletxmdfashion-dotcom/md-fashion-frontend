@@ -1,4 +1,6 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button"
+import Link from "next/link"
+import { cloneElement, isValidElement } from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
@@ -46,13 +48,25 @@ function Button({
   size = "default",
   ...props
 }: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
-  return (
-    <ButtonPrimitive
-      data-slot="button"
-      className={cn(buttonVariants({ variant, size, className }))}
-      {...props}
-    />
-  )
+  const styles = cn(buttonVariants({ variant, size, className: typeof className === "string" ? className : undefined }))
+
+  // A link styled as a button stays a plain link (role "link", no button handlers): Base UI's
+  // Button expects a <button>, and treating an <a> as one would make it announce as a button.
+  if (isValidElement<{ className?: string }>(props.render) && props.render.type === Link) {
+    // Button-only props have no meaning on a link: left off.
+    const { render, nativeButton, disabled, focusableWhenDisabled, ...rest } = props
+    void nativeButton
+    void disabled
+    void focusableWhenDisabled
+
+    return cloneElement(render, {
+      ...(rest as object),
+      "data-slot": "button",
+      className: cn(styles, render.props.className),
+    } as { className: string })
+  }
+
+  return <ButtonPrimitive data-slot="button" className={styles} {...props} />
 }
 
 export { Button, buttonVariants }

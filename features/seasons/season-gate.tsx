@@ -63,9 +63,9 @@ function refusal(first: boolean): ApiError {
 
 /** "Kartik 2083 ended on 5 Dec 2026": the last season, when there was one. */
 function lastEnded(list: SeasonList | undefined): string | null {
-  const { lastName, earliestStart } = list?.next ?? {};
+  const { lastName, lastEnd } = list?.next ?? {};
 
-  return lastName && earliestStart ? `${lastName} ended on ${formatDate(earliestStart)}` : null;
+  return lastName && lastEnd ? `${lastName} ended on ${formatDate(lastEnd)}` : null;
 }
 
 export function SeasonGateProvider({ children }: { children: React.ReactNode }) {
@@ -184,7 +184,7 @@ export function SeasonGateProvider({ children }: { children: React.ReactNode }) 
     dialog = (
       <StartSeasonDialog
         // A refusal re-reads the seasons while this is up: suggest from the latest (name, start).
-        key={`${list.seasons.length}:${list.next.lastName}:${list.next.earliestStart}`}
+        key={`${list.seasons.length}:${list.next.lastName}:${list.next.lastEnd}`}
         data={list}
         intro={intro}
         onOpenChange={(value) => (value ? undefined : dismiss())}

@@ -67,8 +67,37 @@ export interface Inward {
   billStatus: "PENDING" | "BILLED";
   billed: { at: string; by: string | null } | null;
   createdBy: string | null;
+  /** Who entered it: with "Fix own entries" they may edit or delete it any day. */
+  createdById: string;
   createdAt: string;
-  reversal: { at: string; by: string | null; reason: string } | null;
+  /** 0 when first entered; each edit of the date, quantity or rate posts the next revision. */
+  revision: number;
+  replacesId: string | null;
+  /** Set on an older version: the revision that replaced it. */
+  replacedById: string | null;
+  /** Deleted, or replaced by an edit (then replacedById is set). */
+  reversal: { at: string; by: string | null; reason: string | null } | null;
+  /** The season that accepted it; null before the first season. */
+  seasonId: string | null;
+}
+
+/** PATCH /fabrics/inwards/:id. Rate: left out = unchanged (people who cannot see prices). */
+export interface InwardEditInput {
+  fabricName: string;
+  inwardDate: string;
+  quantity: number;
+  rate?: number | null;
+  supplier: string | null;
+  invoiceRef: string | null;
+  notes: string | null;
+}
+
+/** GET /fabrics/:id/overview: the fabric's season in quantities. */
+export interface FabricOverview {
+  bought: number;
+  used: number;
+  pendingBills: number;
+  lots: { id: string; lotNumber: string; article: string; status: string; used: number }[];
 }
 
 /** The bill of fabric received before it (POST /fabrics/inwards/:id/bill). */
@@ -133,8 +162,3 @@ export interface MovementPage {
   summary: { opening: number; totalIn: number; totalOut: number; closing: number } | null;
 }
 
-export interface AdjustmentInput {
-  direction: "IN" | "OUT";
-  quantity: number;
-  reason: string;
-}
