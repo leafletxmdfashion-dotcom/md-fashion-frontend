@@ -223,7 +223,7 @@ function NoSeasonDialog({
             <CalendarClock className="size-6" aria-hidden />
           </span>
           <DialogHeader className="items-center gap-1.5">
-            <DialogTitle className="text-lg font-semibold">
+            <DialogTitle>
               {first ? "No season has started yet" : "No season is open"}
             </DialogTitle>
             <DialogDescription>

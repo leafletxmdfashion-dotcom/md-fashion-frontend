@@ -1,17 +1,22 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import {
   BadgeIndianRupee,
   Boxes,
+  Eraser,
   Loader2,
   Package,
   PackageCheck,
   Timer,
-  Undo2,
+  Trash2,
   Users,
   Wallet,
   Wand2,
 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+
+import { DeleteDialog } from "@/components/corrections/delete-dialog";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -20,9 +25,11 @@ import { monthAt } from "@/lib/dates";
 import { factoryDay } from "@/lib/dates";
 import { DataTable, useDataTableState, type DataColumn } from "@/components/data-table/data-table";
 import { Field, fieldProps } from "@/components/form/field";
+import { DetailSection, DetailStats } from "@/components/detail-list";
 import { FormAlert } from "@/components/form/form-alert";
+import { FormDialog, FormSection } from "@/components/form/form-dialog";
 import { Page } from "@/components/page-header";
-import { StatCard, StatCardSkeleton } from "@/components/stat-card";
+import { StatCard, StatCardSkeleton, StatGrid } from "@/components/stat-card";
 import { StatusChip } from "@/components/status-chip";
 import { DateField } from "@/components/ui/date-field";
 import { Button } from "@/components/ui/button";
@@ -35,6 +42,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { RowMenuItems } from "@/components/row-menu";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -67,7 +75,7 @@ import {
   usePackingQueue,
   usePackingSummary,
   useLastPackingRate,
-  useReversePacking,
+  useDeletePacking,
   useSetPackingRate,
   type PackingEntryRow,
   type PackerRow,
@@ -77,7 +85,7 @@ import {
 
 const STATUS = {
   POSTED: { label: "Packed", tone: "success" },
-  REVERSED: { label: "Reversed", tone: "danger" },
+  REVERSED: { label: "Deleted", tone: "danger" },
 } as const;
 
 const count = (text: string | undefined) => (text?.trim() ? Number(text) : 0);
@@ -90,13 +98,15 @@ function PackDialog({ defaultLotId, onOpenChange }: { defaultLotId: string; onOp
   const showMoney = hasPermission(user, "costing.view");
   const queue = usePackingQueue();
   const teams = useTeams({ activeOnly: true, kind: "PACKING" });
-  const karigars = useKarigarOptions();
+  const karigars = useKarigarOptions(undefined, "PACKING");
   const pack = usePack();
   const [lotId, setLotId] = useState(defaultLotId);
   /** "team:<id>" for a packing team, "karigar:<id>" for one person packing alone. */
   const [packedBy, setPackedBy] = useState<Assignee>("");
   const teamId = packedBy.startsWith("team:") ? packedBy.slice("team:".length) : "";
   const packerId = packedBy.startsWith("karigar:") ? packedBy.slice("karigar:".length) : "";
+  /** Packed without assigning pay: the pieces go to the godown, nobody earns packing pay. */
+  const [noPay, setNoPay] = useState(false);
   const [rate, setRate] = useState("");
   const [rateTouched, setRateTouched] = useState(false);
   const [date, setDate] = useState(todayISO());
@@ -104,7 +114,8 @@ function PackDialog({ defaultLotId, onOpenChange }: { defaultLotId: string; onOp
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const lastRate = useLastPackingRate(lotId, teamId, showMoney);
+  // No rate is suggested (or sent) when nobody is paid.
+  const lastRate = useLastPackingRate(lotId, teamId, showMoney && !noPay);
 
   const lot = queue.data?.lots.find((item) => item.lot.id === lotId);
   const team = teams.data?.find((item) => item.id === teamId);
@@ -118,20 +129,19 @@ function PackDialog({ defaultLotId, onOpenChange }: { defaultLotId: string; onOp
   const total = sizes.reduce((sum, size) => sum + Math.max(0, count(quantities[size.size]) || 0), 0);
   const anyTyped = Object.values(quantities).some((value) => value.trim() !== "");
   // Until typed, the rate follows the one last used for this item (same team first).
-  const shownRate = rateTouched ? rate : (lastRate.data ?? rate);
+  const shownRate = noPay ? "" : rateTouched ? rate : (lastRate.data ?? rate);
   const rateValue = shownRate.trim() === "" ? null : Number(shownRate);
   const members = team?.members.length ?? (packer ? 1 : 0);
   const payPaisa = rateValue !== null && Number.isFinite(rateValue) ? Math.round(rateValue * 100) * total : null;
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const submit = async () => {
     setFormError(null);
 
     const next: Record<string, string> = {};
 
     if (!lotId) next.lotId = "Choose a lot.";
 
-    if (!packedBy) next.teamId = "Choose the packing team or one person.";
+    if (!noPay && !packedBy) next.teamId = "Choose the packing team or one person.";
 
     // Blank rate = pending: the pieces go to the godown now, the pay is posted when the rate is set.
     if (rateValue === null) {
@@ -157,16 +167,18 @@ function PackDialog({ defaultLotId, onOpenChange }: { defaultLotId: string; onOp
     try {
       const entry = await pack.mutateAsync({
         lotId,
-        ...(teamId ? { teamId } : { packerId }),
-        rate: rateValue,
+        ...(noPay ? { payMode: "UNASSIGNED" as const } : teamId ? { teamId } : { packerId }),
+        rate: noPay ? null : rateValue,
         packDate: date,
         notes: notes.trim() || null,
         lines: sent.map((size) => ({ sizeLabel: size.size, quantity: count(quantities[size.size]) })),
       });
 
       toast.success(
-        `${packingNumber(entry.number)}: ${pieces(entry.pieces)} packed by ${entry.packedBy.name}` +
-          (entry.earning !== null ? `, earns ${moneyText(entry.earning)}.` : ". Sent to the godown."),
+        entry.payMode === "UNASSIGNED"
+          ? `${packingNumber(entry.number)}: ${pieces(entry.pieces)} packed with no packing pay. Sent to the godown.`
+          : `${packingNumber(entry.number)}: ${pieces(entry.pieces)} packed by ${entry.packedBy.name}` +
+              (entry.earning !== null ? `, earns ${moneyText(entry.earning)}.` : ". Sent to the godown."),
       );
       onOpenChange(false);
     } catch (caught) {
@@ -185,48 +197,107 @@ function PackDialog({ defaultLotId, onOpenChange }: { defaultLotId: string; onOp
   };
 
   return (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>Pack pieces</DialogTitle>
-          <DialogDescription>
-            Good pieces from stitching, packed by size by a packing team or one person. They go into the godown and are
-            paid per piece, split equally.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-5">
-          {formError ? <FormAlert>{formError}</FormAlert> : null}
+    <FormDialog
+      title="Pack pieces"
+      description="Good pieces from stitching, packed by size into the godown. Packing pay is per piece, split equally."
+      onOpenChange={onOpenChange}
+      onSubmit={() => void submit()}
+      summary={
+        total > 0 ? (
+          <>
+            <strong className="text-foreground tabular-nums">{pieces(total)}</strong> to pack
+            {noPay ? ", no packing pay" : ""}
+          </>
+        ) : (
+          "Nothing entered yet"
+        )
+      }
+      actions={
+        <>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={pack.isPending}>
+            {pack.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
+            Record packing
+          </Button>
+        </>
+      }
+    >
+      {formError ? (
+        <div>
+          <FormAlert>{formError}</FormAlert>
+        </div>
+      ) : null}
 
+      <FormSection step={1} title="Lot and date">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field id="pack-lot" label="Lot" error={errors.lotId} description={lot ? lot.lot.articleName : undefined}>
+            <Select
+              items={(queue.data?.lots ?? []).map((item) => ({ value: item.lot.id, label: item.lot.lotNumber }))}
+              value={lotId || null}
+              onValueChange={(value) => {
+                setLotId(value ?? "");
+                setQuantities({});
+              }}
+            >
+              <SelectTrigger id="pack-lot" className="w-full" aria-invalid={errors.lotId ? true : undefined}>
+                <SelectValue placeholder={queue.isLoading ? "Loading…" : "Choose a lot"} />
+              </SelectTrigger>
+              <SelectContent>
+                {(queue.data?.lots ?? []).map((item) => (
+                  <SelectItem
+                    key={item.lot.id}
+                    value={item.lot.id}
+                    description={
+                      <>
+                        {item.lot.articleName} · {pieces(item.waiting)} to pack
+                      </>
+                    }
+                  >
+                    {item.lot.lotNumber}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {queue.data?.lots.length === 0 ? (
+              <p className="text-xs text-muted-foreground">Nothing is waiting. Receive good pieces from stitching first.</p>
+            ) : null}
+          </Field>
+          <Field id="pack-date" label="Date">
+            <DateField id="pack-date" max={todayISO()} value={date} onChange={(value) => setDate(value)} />
+          </Field>
+        </div>
+      </FormSection>
+
+      <FormSection
+        step={2}
+        title="Who packed"
+        hint="A packing team or one person. A team's pay is split equally between its members."
+      >
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border bg-surface-subtle/60 px-3 py-2.5 text-[13px]">
+          <input
+            type="checkbox"
+            className="mt-0.5 size-4 accent-primary"
+            checked={noPay}
+            onChange={(event) => {
+              setNoPay(event.target.checked);
+              // Whoever and whatever rate was chosen no longer applies.
+              setPackedBy("");
+              setRate("");
+              setRateTouched(false);
+              setErrors({});
+            }}
+          />
+          <span>
+            <span className="font-medium">Pack without assigning pay</span>
+            <span className="block text-xs text-muted-foreground">
+              The pieces go to the godown; nobody earns packing pay for them.
+            </span>
+          </span>
+        </label>
+        {noPay ? null : (
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field id="pack-lot" label="Lot" error={errors.lotId}>
-              <Select
-                items={(queue.data?.lots ?? []).map((item) => ({ value: item.lot.id, label: item.lot.lotNumber }))}
-                value={lotId || null}
-                onValueChange={(value) => {
-                  setLotId(value ?? "");
-                  setQuantities({});
-                }}
-              >
-                <SelectTrigger id="pack-lot" className="w-full" aria-invalid={errors.lotId ? true : undefined}>
-                  <SelectValue placeholder={queue.isLoading ? "Loading…" : "Choose a lot"} />
-                </SelectTrigger>
-                <SelectContent>
-                  {(queue.data?.lots ?? []).map((item) => (
-                    <SelectItem
-                      key={item.lot.id}
-                      value={item.lot.id}
-                      description={
-                        <>
-                          {item.lot.articleName} · {pieces(item.waiting)} to pack
-                        </>
-                      }
-                    >
-                      {item.lot.lotNumber}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
             <Field id="pack-team" label="Packed by" error={errors.teamId}>
               <AssigneePicker
                 id="pack-team"
@@ -257,8 +328,8 @@ function PackDialog({ defaultLotId, onOpenChange }: { defaultLotId: string; onOp
                 <InputGroupInput
                   {...fieldProps("pack-rate", errors.rate)}
                   inputMode="decimal"
-                  placeholder="0.00"
-                  className="tabular-nums"
+                  placeholder="e.g. 2.50"
+                  className="text-right tabular-nums"
                   value={shownRate}
                   onChange={(event) => {
                     setRateTouched(true);
@@ -267,296 +338,331 @@ function PackDialog({ defaultLotId, onOpenChange }: { defaultLotId: string; onOp
                 />
               </InputGroup>
             </Field>
-            <Field id="pack-date" label="Date">
-              <DateField
-                id="pack-date"
-                max={todayISO()}
-                value={date}
-                onChange={(value) => setDate(value)}
-              />
-            </Field>
           </div>
-
-          {team ? (
-            <div className="flex flex-wrap items-center gap-1.5 text-[13px]" aria-label="Team members">
-              <span className="text-muted-foreground">Paid to</span>
-              {team.members.map((member) => (
-                <span key={member.karigarId} className="rounded-md border px-2 py-0.5">
-                  {member.name}
-                </span>
-              ))}
-            </div>
-          ) : null}
-
-          {lotId ? (
-            <div className="grid gap-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[13px] font-medium">
-                  {lot?.lot.articleName} <span className="text-muted-foreground">· all colours</span>
-                </span>
-                {sizes.length > 0 ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      setQuantities(
-                        anyTyped ? {} : Object.fromEntries(sizes.map((size) => [size.size, String(size.waiting)])),
-                      )
-                    }
-                  >
-                    <Wand2 aria-hidden />
-                    {anyTyped ? "Clear" : "Pack all waiting"}
-                  </Button>
-                ) : null}
-              </div>
-              <div className="overflow-x-auto rounded-lg border">
-                <table className="w-full text-[13px]">
-                  <thead className="bg-muted/40 text-xs text-muted-foreground">
-                    <tr>
-                      <th className="px-3 py-2 text-left font-medium">Size</th>
-                      <th className="px-3 py-2 text-right font-medium">Waiting</th>
-                      <th className="w-32 px-3 py-2 text-right font-medium">Packed now</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {sizes.map((size) => (
-                      <tr key={size.size} className="align-top">
-                        <td className="px-3 py-2 font-medium">
-                          {size.size}
-                          {errors[size.size] ? (
-                            <p className="font-normal text-destructive">{errors[size.size]}</p>
-                          ) : null}
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums">{size.waiting}</td>
-                        <td className="px-3 py-1.5">
-                          <Input
-                            aria-label={`Packed now, size ${size.size}`}
-                            aria-invalid={errors[size.size] ? true : undefined}
-                            inputMode="numeric"
-                            placeholder="0"
-                            className="h-8 text-right tabular-nums"
-                            value={quantities[size.size] ?? ""}
-                            onChange={(e) => setQuantities((current) => ({ ...current, [size.size]: e.target.value }))}
-                          />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {errors.lines ? <p className="text-xs text-destructive">{errors.lines}</p> : null}
-            </div>
-          ) : null}
-
-          {/* What this entry pays: the total, and roughly each member's equal share. */}
-          {(team || packer) && total > 0 && payPaisa !== null ? (
-            <div className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg border border-success/30 bg-success/10 px-4 py-3">
-              <span className="text-[13px]">
-                {pieces(total)} × {moneyText(rateValue!)}
-                {members > 1 ? ` · about ${moneyText(Math.floor(payPaisa / members) / 100)} each × ${members}` : ""}
+        )}
+        {team ? (
+          <div className="flex flex-wrap items-center gap-1.5 text-[13px]" aria-label="Team members">
+            <span className="text-xs text-muted-foreground">Paid to</span>
+            {team.members.map((member) => (
+              <span key={member.karigarId} className="rounded-full border bg-card px-2 py-0.5 text-xs">
+                {member.name}
               </span>
-              <strong className="text-base text-success tabular-nums">{moneyText(payPaisa / 100)}</strong>
-            </div>
-          ) : null}
+            ))}
+          </div>
+        ) : null}
+      </FormSection>
 
-          <Field id="pack-notes" label="Notes" description="Optional">
-            <Textarea
-              id="pack-notes"
-              rows={2}
-              maxLength={500}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-            />
-          </Field>
+      <FormSection
+        step={3}
+        title="Pieces"
+        hint={lot ? `${pieces(lot.waiting)} of ${lot.lot.lotNumber} waiting to pack, all colours together` : undefined}
+        aside={
+          lotId && sizes.length > 0 ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                setQuantities(anyTyped ? {} : Object.fromEntries(sizes.map((size) => [size.size, String(size.waiting)])))
+              }
+            >
+              {anyTyped ? <Eraser aria-hidden /> : <Wand2 aria-hidden />}
+              {anyTyped ? "Clear" : "Pack all waiting"}
+            </Button>
+          ) : undefined
+        }
+      >
+        {!lotId ? (
+          <p className="rounded-lg border border-dashed px-4 py-6 text-center text-[13px] text-muted-foreground">
+            Choose a lot above to see its sizes.
+          </p>
+        ) : queue.isLoading ? (
+          <Skeleton className="h-28" />
+        ) : sizes.length === 0 ? (
+          <p className="rounded-md bg-muted px-3 py-2 text-[13px] text-muted-foreground">
+            Every good piece of this lot has been packed.
+          </p>
+        ) : (
+          <div className="overflow-x-auto rounded-lg border">
+            <table className="w-full text-[13px]">
+              <thead className="bg-muted/40 text-xs text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2 text-left font-medium">Size</th>
+                  <th className="px-3 py-2 text-right font-medium">Waiting</th>
+                  <th className="w-32 px-3 py-2 text-right font-medium">Packed now</th>
+                  <th className="px-3 py-2 text-right font-medium">Left</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {sizes.map((size) => {
+                  const left = size.waiting - (count(quantities[size.size]) || 0);
 
-          <DialogFooter className="items-center sm:justify-between">
-            <p className="text-[13px] text-muted-foreground" aria-live="polite">
-              {total > 0 ? (
-                <>
-                  <strong className="text-foreground tabular-nums">{pieces(total)}</strong> to pack
-                </>
-              ) : null}
-            </p>
-            <div className="flex flex-col-reverse gap-2 sm:flex-row">
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={pack.isPending}>
-                {pack.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-                Record packing
-              </Button>
-            </div>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+                  return (
+                    <tr key={size.size} className="align-top">
+                      <td className="px-3 py-2 font-medium">
+                        {size.size}
+                        {errors[size.size] ? (
+                          <p className="mt-0.5 font-normal text-destructive">{errors[size.size]}</p>
+                        ) : null}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums">{size.waiting}</td>
+                      <td className="px-3 py-1.5">
+                        <Input
+                          aria-label={`Packed now, size ${size.size}`}
+                          aria-invalid={errors[size.size] ? true : undefined}
+                          inputMode="numeric"
+                          placeholder="0"
+                          className="h-8 text-right tabular-nums"
+                          value={quantities[size.size] ?? ""}
+                          onChange={(e) => setQuantities((current) => ({ ...current, [size.size]: e.target.value }))}
+                        />
+                      </td>
+                      <td
+                        className={cn(
+                          "px-3 py-2 text-right tabular-nums",
+                          left < 0 ? "font-semibold text-destructive" : left === 0 ? "text-muted-foreground" : "",
+                        )}
+                      >
+                        {left}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {errors.lines ? <p className="text-xs text-destructive">{errors.lines}</p> : null}
+
+        {/* What this entry pays: the total, and roughly each member's equal share. */}
+        {(team || packer) && total > 0 && payPaisa !== null ? (
+          <div className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg border border-success/30 bg-success-soft px-4 py-3">
+            <span className="text-[13px]">
+              <span className="text-xs text-muted-foreground">Packing pay · </span>
+              {pieces(total)} × {moneyText(rateValue!)}
+              {members > 1 ? ` · about ${moneyText(Math.floor(payPaisa / members) / 100)} each × ${members}` : ""}
+            </span>
+            <strong className="text-base text-success tabular-nums">{moneyText(payPaisa / 100)}</strong>
+          </div>
+        ) : null}
+      </FormSection>
+
+      <Field id="pack-notes" label="Notes" description="Optional">
+        <Textarea
+          id="pack-notes"
+          rows={2}
+          maxLength={500}
+          placeholder="e.g. Packed in 3 cartons"
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+        />
+      </Field>
+    </FormDialog>
   );
 }
 
 function EntryDialog({
   id,
+  start,
   canReverse,
   onOpenChange,
 }: {
   id: string;
+  /** Opened from a row menu straight into setting the rate or deleting. */
+  start?: "rate" | "delete";
   canReverse: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
   const { data: user } = useCurrentUser();
   const season = useSeason();
   const entry = usePackingEntry(id, season?.archive ? season.season?.id : undefined);
-  const reverse = useReversePacking();
+  const remove = useDeletePacking();
+  const queryClient = useQueryClient();
   const setRate = useSetPackingRate();
-  const [rating, setRating] = useState(false);
+  const [rating, setRating] = useState(start === "rate");
   const canRate = hasPermission(user, "rates.manage") && hasPermission(user, "costing.view");
-  const [reason, setReason] = useState("");
-  const [reversing, setReversing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(start === "delete");
   const data = entry.data;
 
-  const submit = async () => {
-    if (reason.trim().length < 3) return setError("Give a reason (at least 3 characters).");
+  if (deleting && data) {
+    const number = packingNumber(data.number);
 
-    try {
-      await reverse.mutateAsync({ id, reason: reason.trim() });
-      toast.success(`${data ? packingNumber(data.number) : "Entry"} reversed.`);
-      onOpenChange(false);
-    } catch (caught) {
+    return (
+      <DeleteDialog
+        kind="packing-entry"
+        id={id}
+        title={`Delete packing ${number}?`}
+        confirmLabel="Delete entry"
+        onOpenChange={(open) => (open ? undefined : setDeleting(false))}
+        onDelete={async (reason, season) => {
+          await remove.mutateAsync({ id, reason, ...season });
+          toast.success(`${number} deleted. Its pieces wait to be packed again.`);
+          onOpenChange(false);
+        }}
+        onUndone={(count) => {
+          toast.success(`${number} and ${count - 1} linked entries deleted.`);
+          void queryClient.invalidateQueries();
+          onOpenChange(false);
+        }}
+      />
+    );
+  }
 
-      setError(caught instanceof ApiError ? caught.message : "Could not reverse.");
-    }
-  };
+  const showMoney = hasPermission(user, "costing.view");
+  const rateable = canRate && data?.status === "POSTED" && data.payMode === "ASSIGNED";
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>{data ? packingNumber(data.number) : "Packing entry"}</DialogTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <DialogTitle>{data ? `${packingNumber(data.number)} · ${data.lot.articleName}` : "Packing entry"}</DialogTitle>
+            {data ? <StatusChip tone={STATUS[data.status].tone}>{STATUS[data.status].label}</StatusChip> : null}
+          </div>
           <DialogDescription>
-            {data ? `${data.lot.lotNumber} · ${data.lot.articleName} · packed by ${data.packedBy.name}` : "Loading…"}
+            {data
+              ? `${formatDate(data.date)} · lot ${data.lot.lotNumber} · packed by ${data.packedBy.name}`
+              : "Loading the entry…"}
           </DialogDescription>
         </DialogHeader>
         {entry.isLoading || !data ? (
-          <Skeleton className="h-40" />
+          <Skeleton className="h-48" />
         ) : (
-          <div className="grid gap-4 text-[13px]">
-            <dl className="grid grid-cols-2 gap-3 rounded-lg border bg-muted/40 p-3 sm:grid-cols-4">
-              <div>
-                <dt className="text-xs text-muted-foreground">Date</dt>
-                <dd className="font-medium">{formatDate(data.date)}</dd>
+          <div className="grid gap-5 text-[13px]">
+            {data.reversal ? (
+              <FormAlert>
+                Deleted {formatDate(factoryDay(data.reversal.at))} by {data.reversal.by}: {data.reversal.reason}
+              </FormAlert>
+            ) : null}
+
+            <DetailStats
+              items={[
+                { label: "Pieces packed", value: data.pieces.toLocaleString("en-IN") },
+                {
+                  label: "Rate per piece",
+                  value:
+                    data.payMode === "UNASSIGNED" ? (
+                      "No packing pay"
+                    ) : data.ratePending ? (
+                      <StatusChip tone="warning">Pending</StatusChip>
+                    ) : data.rate === null ? (
+                      "—"
+                    ) : (
+                      moneyText(data.rate)
+                    ),
+                },
+                ...(showMoney
+                  ? [
+                      {
+                        label: "Earned",
+                        value: data.earning === null ? "—" : moneyText(data.earning),
+                        ...(data.status === "REVERSED" ? { tone: "muted" as const } : {}),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+
+            <DetailSection title="Pieces by size">
+              <div className="overflow-hidden rounded-lg border">
+                <table className="w-full">
+                  <thead className="bg-muted/40 text-xs text-muted-foreground">
+                    <tr>
+                      <th className="px-4 py-2 text-left font-medium">Size</th>
+                      <th className="px-4 py-2 text-right font-medium">Pieces</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y border-t">
+                    {data.lines.map((line) => (
+                      <tr key={line.sizeLabel}>
+                        <td className="px-4 py-2 font-medium">Size {line.sizeLabel}</td>
+                        <td className="px-4 py-2 text-right tabular-nums">{line.quantity}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  {data.lines.length > 1 ? (
+                    <tfoot className="border-t bg-muted/30 font-semibold">
+                      <tr>
+                        <td className="px-4 py-2">Total</td>
+                        <td className="px-4 py-2 text-right tabular-nums">{data.pieces}</td>
+                      </tr>
+                    </tfoot>
+                  ) : null}
+                </table>
               </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">Pieces</dt>
-                <dd className="font-medium tabular-nums">{data.pieces}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">Rate</dt>
-                <dd className="font-medium tabular-nums">
-                  {data.ratePending ? (
-                    <StatusChip tone="warning">Pending</StatusChip>
-                  ) : data.rate === null ? (
-                    "—"
-                  ) : (
-                    moneyText(data.rate)
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">Earned</dt>
-                <dd className="font-semibold text-success tabular-nums">
-                  {data.earning === null ? "—" : moneyText(data.earning)}
-                </dd>
-              </div>
-            </dl>
-            <ul className="divide-y rounded-lg border">
-              {data.lines.map((line) => (
-                <li key={line.sizeLabel} className="flex justify-between px-3 py-1.5">
-                  <span>Size {line.sizeLabel}</span>
-                  <span className="tabular-nums">{line.quantity}</span>
-                </li>
-              ))}
-            </ul>
+            </DetailSection>
+
             {data.members.length > 0 ? (
-              <div className="grid gap-1.5">
-                <p className="text-xs font-medium text-muted-foreground">Team when packed · split equally</p>
+              <DetailSection title="Team when packed · split equally">
                 <ul className="divide-y rounded-lg border">
                   {data.members.map((member) => (
-                    <li key={member.karigarId} className="flex justify-between px-3 py-1.5">
+                    <li key={member.karigarId} className="flex justify-between gap-4 px-4 py-2">
                       <span>{member.name}</span>
-                      <span className="tabular-nums">{member.earning === null ? "" : moneyText(member.earning)}</span>
+                      <span className="font-medium tabular-nums">
+                        {member.earning === null ? "" : moneyText(member.earning)}
+                      </span>
                     </li>
                   ))}
                 </ul>
-              </div>
+              </DetailSection>
             ) : null}
-            {rating ? (
-              <SetRateForm
-                current={data.rate}
-                paidPieces={data.pieces}
-                onSave={async (input) => {
-                  await setRate.mutateAsync({ id, ...input });
-                  toast.success(`${packingNumber(data.number)}: rate saved at ${moneyText(input.rate)} a piece.`);
-                }}
-                onDone={() => setRating(false)}
-              />
-            ) : canRate && data.status === "POSTED" ? (
-              <Button
-                type="button"
-                size="sm"
-                variant={data.ratePending ? "default" : "outline"}
-                className="justify-self-start"
-                onClick={() => setRating(true)}
+
+            {rating || rateable || (data.rateChanges && data.rateChanges.length > 0) ? (
+              <DetailSection
+                title="Rate"
+                action={
+                  rateable && !rating ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={data.ratePending ? "default" : "outline"}
+                      onClick={() => setRating(true)}
+                    >
+                      <BadgeIndianRupee aria-hidden />
+                      {data.ratePending ? "Set rate" : "Change rate"}
+                    </Button>
+                  ) : undefined
+                }
               >
-                <BadgeIndianRupee aria-hidden />
-                {data.ratePending ? "Set rate" : "Change rate"}
-              </Button>
-            ) : null}
-            {data.rateChanges && data.rateChanges.length > 0 ? (
-              <div className="grid gap-1.5">
-                <p className="text-xs font-medium text-muted-foreground">Rate history</p>
-                <RateHistory changes={data.rateChanges} />
-              </div>
-            ) : null}
-            {data.notes ? <p className="text-muted-foreground">{data.notes}</p> : null}
-            <p className="text-xs text-muted-foreground">
-              Recorded by {data.createdBy}
-              {data.reversal
-                ? ` · reversed ${formatDate(factoryDay(data.reversal.at))} by ${data.reversal.by}: ${data.reversal.reason}`
-                : ""}
-            </p>
-            {canReverse && data.status === "POSTED" && reversing ? (
-              <div className="grid gap-2">
-                {error ? <FormAlert>{error}</FormAlert> : null}
-                <Field
-                  id="pack-reverse"
-                  label="Why reverse?"
-                  description="Pieces go back to packing; every member's pay is taken back."
-                >
-                  <Input
-                    {...fieldProps("pack-reverse", undefined)}
-                    value={reason}
-                    onChange={(e) => setReason(e.target.value)}
+                {rating ? (
+                  <SetRateForm
+                    current={data.rate}
+                    paidPieces={data.pieces}
+                    onSave={async (input) => {
+                      await setRate.mutateAsync({ id, ...input });
+                      toast.success(`${packingNumber(data.number)}: rate saved at ${moneyText(input.rate)} a piece.`);
+                    }}
+                    onDone={() => setRating(false)}
                   />
-                </Field>
-              </div>
+                ) : data.rateChanges && data.rateChanges.length > 0 ? (
+                  <RateHistory changes={data.rateChanges} />
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    {data.ratePending
+                      ? "No rate yet, so nothing is paid for these pieces."
+                      : "The rate has not been changed since packing."}
+                  </p>
+                )}
+              </DetailSection>
             ) : null}
+
+            {data.notes ? (
+              <DetailSection title="Notes">
+                <p className="whitespace-pre-line">{data.notes}</p>
+              </DetailSection>
+            ) : null}
+            <p className="text-xs text-muted-foreground">Recorded by {data.createdBy}</p>
           </div>
         )}
-        <DialogFooter>
+        <DialogFooter className="sm:justify-between">
           {canReverse && data?.status === "POSTED" ? (
-            reversing ? (
-              <Button type="button" variant="destructive" disabled={reverse.isPending} onClick={() => void submit()}>
-                {reverse.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-                Reverse entry
-              </Button>
-            ) : (
-              <Button type="button" variant="outline" onClick={() => setReversing(true)}>
-                <Undo2 aria-hidden />
-                Reverse…
-              </Button>
-            )
-          ) : null}
+            <Button type="button" variant="outline" className="text-destructive" onClick={() => setDeleting(true)}>
+              <Trash2 aria-hidden />
+              {season?.archive ? "Correct in current season…" : "Delete…"}
+            </Button>
+          ) : (
+            <span />
+          )}
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             Close
           </Button>
@@ -787,7 +893,7 @@ function entryColumns(showMoney: boolean): DataColumn<PackingEntryRow>[] {
         type: "enum",
         options: [
           { value: "POSTED", label: "Packed" },
-          { value: "REVERSED", label: "Reversed" },
+          { value: "REVERSED", label: "Deleted" },
         ],
       },
       skeleton: { width: "w-16" },
@@ -796,7 +902,26 @@ function entryColumns(showMoney: boolean): DataColumn<PackingEntryRow>[] {
   ];
 }
 
-function EntriesTable({ showMoney, onOpen }: { showMoney: boolean; onOpen: (id: string) => void }) {
+// The questions people open the entries with, one tap each.
+const ENTRY_VIEWS = [
+  { value: "all" as const, label: "All" },
+  { value: "POSTED" as const, label: "Packed" },
+  { value: "rate" as const, label: "Rate pending" },
+  { value: "REVERSED" as const, label: "Deleted" },
+];
+
+function EntriesTable({
+  showMoney,
+  canPack,
+  onOpen,
+}: {
+  showMoney: boolean;
+  canPack: boolean;
+  onOpen: (id: string, start?: "rate" | "delete") => void;
+}) {
+  const { data: user } = useCurrentUser();
+  const archive = Boolean(useSeason()?.archive);
+  const canRate = showMoney && hasPermission(user, "rates.manage");
   const columns = entryColumns(showMoney);
   const table = useDataTableState(columns, ["teamId", "ratePending"]);
   const ratePendingOnly = table.filters.ratePending === "1";
@@ -838,23 +963,50 @@ function EntriesTable({ showMoney, onOpen }: { showMoney: boolean; onOpen: (id: 
             ? [{ label: "Rate", value: "Pending", onClear: () => table.setFilters({ ratePending: "" }) }]
             : []),
         ]}
-        toolbarEnd={
-          entries.data && (entries.data.summary.ratePending > 0 || ratePendingOnly) ? (
-            <Button
-              variant={ratePendingOnly ? "secondary" : "outline"}
-              aria-pressed={ratePendingOnly}
-              onClick={() => table.setFilters({ ratePending: ratePendingOnly ? "" : "1" })}
-            >
-              <BadgeIndianRupee aria-hidden />
-              Rate pending
-              <span className="rounded-full bg-warning-soft px-1.5 text-xs text-warning tabular-nums">
-                {entries.data.summary.ratePending}
-              </span>
-            </Button>
-          ) : null
+        toolbarStart={
+          <SegmentedControl
+            aria-label="Show"
+            value={ratePendingOnly ? "rate" : (ENTRY_VIEWS.find((item) => item.value === table.filters.status)?.value ?? "all")}
+            options={ENTRY_VIEWS.filter((item) => showMoney || item.value !== "rate")}
+            onValueChange={(next) =>
+              table.setFilters({
+                status: next === "all" || next === "rate" ? "" : next,
+                ratePending: next === "rate" ? "1" : "",
+              })
+            }
+          />
         }
         onRowClick={(row) => onOpen(row.id)}
-        rowActions={(row) => <RowMenuItems items={[{ group: "open", label: "Open", onSelect: () => onOpen(row.id) }]} />}
+        rowActions={(row) => {
+          const live = row.status === "POSTED";
+
+          return (
+            <RowMenuItems
+              items={[
+                { group: "open", label: `View ${packingNumber(row.number)}`, onSelect: () => onOpen(row.id) },
+                {
+                  group: "goto",
+                  label: `${row.lot.lotNumber} in the godown`,
+                  icon: Boxes,
+                  href: `/godown?q=${encodeURIComponent(row.lot.articleName)}`,
+                },
+                {
+                  group: "workflow",
+                  label: row.ratePending ? "Set rate" : "Change rate",
+                  icon: BadgeIndianRupee,
+                  onSelect: () => onOpen(row.id, "rate"),
+                  hidden: archive || !live || !canRate || row.payMode !== "ASSIGNED",
+                },
+                {
+                  group: "delete",
+                  label: archive ? "Correct in current season" : "Delete entry",
+                  onSelect: () => onOpen(row.id, "delete"),
+                  hidden: !live || !canPack,
+                },
+              ]}
+            />
+          );
+        }}
       />
     </div>
   );
@@ -1156,7 +1308,11 @@ export function PackingPage() {
   const tab = archive && requestedTab === "queue" ? "entries" : requestedTab;
   const summary = usePackingSummary();
   const [packing, setPacking] = useState<{ lotId: string; key: number } | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
+  // /packing?entry=<id> opens that entry (links from delete previews).
+  const entryParam = useSearchParams().get("entry");
+  const [open, setOpen] = useState<{ id: string; start?: "rate" | "delete" } | null>(
+    entryParam ? { id: entryParam } : null,
+  );
   const canPack = hasPermission(user, "packing.manage");
   const seasonAction = useSeasonAction();
   const showMoney = hasPermission(user, "costing.view");
@@ -1178,8 +1334,8 @@ export function PackingPage() {
           ) : null
         }
       >
-        <div className="grid gap-5">
-          {!archive ? <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="grid gap-4">
+          {!archive ? <StatGrid>
             {data ? (
               <>
                 <StatCard
@@ -1219,7 +1375,7 @@ export function PackingPage() {
             ) : (
               Array.from({ length: 4 }, (_, index) => <StatCardSkeleton key={index} />)
             )}
-          </div> : <p className="rounded-lg border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">Showing packing activity for this season. The current packing queue is available in the current season.</p>}
+          </StatGrid> : <p className="rounded-lg border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">Showing packing activity for this season. The current packing queue is available in the current season.</p>}
 
           <Tabs value={tab} onValueChange={(value) => setFilters({ tab: value === "queue" ? "" : String(value) })}>
             <TabsList>
@@ -1233,7 +1389,7 @@ export function PackingPage() {
           {tab === "queue" ? (
             <Queue canPack={canPack} onPack={(lotId) => seasonAction(() => setPacking({ lotId, key: Date.now() }))} />
           ) : tab === "entries" ? (
-            <EntriesTable showMoney={showMoney} onOpen={setOpen} />
+            <EntriesTable showMoney={showMoney} canPack={canPack} onOpen={(id, start) => setOpen({ id, start })} />
           ) : tab === "staff" ? (
             <StaffTable showMoney={showMoney} />
           ) : (
@@ -1248,7 +1404,13 @@ export function PackingPage() {
           />
         ) : null}
         {open ? (
-          <EntryDialog id={open} canReverse={canPack} onOpenChange={(value) => (value ? undefined : setOpen(null))} />
+          <EntryDialog
+            key={`${open.id}:${open.start ?? ""}`}
+            id={open.id}
+            start={open.start}
+            canReverse={canPack}
+            onOpenChange={(value) => (value ? undefined : setOpen(null))}
+          />
         ) : null}
       </Page>
     </RequirePermission>

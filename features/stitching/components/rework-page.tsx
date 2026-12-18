@@ -8,6 +8,9 @@ import { factoryDay } from "@/lib/dates";
 import { DataTable, useDataTableState, type DataColumn } from "@/components/data-table/data-table";
 import { Field } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
+import { FormDialog, FormSection } from "@/components/form/form-dialog";
+import { StatCard, StatCardSkeleton, StatGrid } from "@/components/stat-card";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Page } from "@/components/page-header";
 import { StatusChip } from "@/components/status-chip";
 import { DateField } from "@/components/ui/date-field";
@@ -38,6 +41,18 @@ import { issueNumber, lineLabel, pieces, receiptNumber, REWORK_STATUS, reworkNum
 import type { RejectRow, ReworkItem, ReworkStatus } from "../types/stitching.types";
 
 const OPEN: ReworkStatus[] = ["PENDING", "ASSIGNED", "IN_PROGRESS"];
+
+// SAFETY: REWORK_STATUS is keyed by exactly the ReworkStatus values.
+const EVERY_STATUS = (Object.keys(REWORK_STATUS) as ReworkStatus[]).join(",");
+
+// Without a status the list shows rework still to be done; the other views name theirs.
+const REWORK_VIEWS = [
+  { value: "open", label: "To fix", status: "" },
+  { value: "unassigned", label: "Not assigned", status: "PENDING" },
+  { value: "done", label: "Completed", status: "COMPLETED" },
+  { value: "failed", label: "Failed", status: "FAILED" },
+  { value: "all", label: "All", status: EVERY_STATUS },
+];
 
 const REWORK_COLUMNS: DataColumn<ReworkItem>[] = [
   {
@@ -176,7 +191,7 @@ const REJECT_COLUMNS: DataColumn<RejectRow>[] = [
 ];
 
 function AssignDialog({ item, onOpenChange }: { item: ReworkItem; onOpenChange: (open: boolean) => void }) {
-  const karigars = useKarigarOptions();
+  const karigars = useKarigarOptions(undefined, "STITCHING");
   const update = useUpdateRework();
   const [assignee, setAssignee] = useState(item.assignedTo?.id ?? "");
 
@@ -259,8 +274,7 @@ function ResolveDialog({ item, onOpenChange }: { item: ReworkItem; onOpenChange:
   const fixed = recovered.trim() === "" ? 0 : Number(recovered);
   const lost = failed.trim() === "" ? 0 : Number(failed);
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const submit = async () => {
 
     if (![fixed, lost].every((value) => Number.isInteger(value) && value >= 0)) return setError("Use whole pieces.");
 
@@ -289,84 +303,105 @@ function ResolveDialog({ item, onOpenChange }: { item: ReworkItem; onOpenChange:
     }
   };
 
+  const typedOk = [fixed, lost].every((value) => Number.isInteger(value) && value >= 0);
+  const left = item.pending - fixed - lost;
+
   return (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Rework result · {reworkNumber(item.number)}</DialogTitle>
-          <DialogDescription>
-            {item.lot.lotNumber} {lineLabel(item.colour, item.sizeLabel)}: {pieces(item.pending)} waiting. Fixed pieces
-            become Good and are paid to {item.issue.teamName}; failed ones are rejected.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-4">
-          {error ? <FormAlert>{error}</FormAlert> : null}
-          <div className="grid grid-cols-3 gap-3">
-            <Field id="rework-fixed" label="Fixed">
+    <FormDialog
+      title={`Rework result · ${reworkNumber(item.number)}`}
+      description={`${item.lot.lotNumber} ${lineLabel(item.colour, item.sizeLabel)}: ${pieces(item.pending)} waiting. Fixed pieces become Good and are paid to ${item.issue.teamName}; failed ones are rejected.`}
+      size="md"
+      onOpenChange={onOpenChange}
+      onSubmit={() => void submit()}
+      summary={
+        typedOk && fixed + lost > 0 ? (
+          <>
+            <strong className="text-foreground tabular-nums">{fixed}</strong> fixed
+            {lost > 0 ? (
+              <>
+                {" · "}
+                <strong className="text-destructive tabular-nums">{lost}</strong> rejected
+              </>
+            ) : null}
+            {left > 0 ? ` · ${left} still to fix` : ""}
+          </>
+        ) : (
+          "Nothing entered yet"
+        )
+      }
+      actions={
+        <>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={resolve.isPending}>
+            {resolve.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
+            Save result
+          </Button>
+        </>
+      }
+    >
+      {error ? (
+        <div>
+          <FormAlert>{error}</FormAlert>
+        </div>
+      ) : null}
+
+      <FormSection title="What came back" hint={`Of the ${pieces(item.pending)} waiting. Leave some out to record them later.`}>
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+          <Field id="rework-fixed" label="Fixed" description="Become Good">
+            <Input
+              id="rework-fixed"
+              inputMode="numeric"
+              className="text-right tabular-nums"
+              value={recovered}
+              onChange={(e) => setRecovered(e.target.value)}
+            />
+          </Field>
+          <Field id="rework-failed" label="Failed" description="Rejected">
+            <Input
+              id="rework-failed"
+              inputMode="numeric"
+              placeholder="0"
+              className="text-right tabular-nums"
+              value={failed}
+              onChange={(e) => setFailed(e.target.value)}
+            />
+          </Field>
+          <Field id="rework-date" label="Date" className="col-span-2 sm:col-span-1">
+            <DateField id="rework-date" max={todayISO()} value={date} onChange={(value) => setDate(value)} />
+          </Field>
+        </div>
+      </FormSection>
+
+      {lost > 0 ? (
+        <FormSection title="Reject reason" hint="Kept with each rejected piece in the Rejects list.">
+          <Field id="rework-reason" label="Why they failed">
+            <Select items={reasonItems} value={reason || null} onValueChange={(value) => setReason(value ?? "")}>
+              <SelectTrigger id="rework-reason" className="w-full">
+                <SelectValue placeholder="Choose why" />
+              </SelectTrigger>
+              <SelectContent>
+                {reasonItems.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {reason === "Other" ? (
               <Input
-                id="rework-fixed"
-                inputMode="numeric"
-                className="text-right tabular-nums"
-                value={recovered}
-                onChange={(e) => setRecovered(e.target.value)}
+                aria-label="What was wrong"
+                placeholder="What was wrong?"
+                maxLength={150}
+                value={other}
+                onChange={(e) => setOther(e.target.value)}
               />
-            </Field>
-            <Field id="rework-failed" label="Failed">
-              <Input
-                id="rework-failed"
-                inputMode="numeric"
-                placeholder="0"
-                className="text-right tabular-nums"
-                value={failed}
-                onChange={(e) => setFailed(e.target.value)}
-              />
-            </Field>
-            <Field id="rework-date" label="Date">
-              <DateField
-                id="rework-date"
-                max={todayISO()}
-                value={date}
-                onChange={(value) => setDate(value)}
-              />
-            </Field>
-          </div>
-          {lost > 0 ? (
-            <Field id="rework-reason" label="Why they failed">
-              <Select items={reasonItems} value={reason || null} onValueChange={(value) => setReason(value ?? "")}>
-                <SelectTrigger id="rework-reason" className="w-full">
-                  <SelectValue placeholder="Choose why" />
-                </SelectTrigger>
-                <SelectContent>
-                  {reasonItems.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {reason === "Other" ? (
-                <Input
-                  aria-label="What was wrong"
-                  placeholder="What was wrong?"
-                  maxLength={150}
-                  value={other}
-                  onChange={(e) => setOther(e.target.value)}
-                />
-              ) : null}
-            </Field>
-          ) : null}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={resolve.isPending}>
-              {resolve.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-              Save result
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+            ) : null}
+          </Field>
+        </FormSection>
+      ) : null}
+    </FormDialog>
   );
 }
 
@@ -429,11 +464,21 @@ function ReworkTable({ canResolve }: { canResolve: boolean }) {
         searchPlaceholder="Search lot, team, RW-no…"
         isEmpty={Object.keys(table.params).length === 0}
         empty={{
-          icon: RotateCcw,
+          icon: CheckCheck,
           title: "No rework waiting",
           description: "Pieces marked Rework when stitching is received appear here until they are fixed or rejected.",
         }}
         exportPath="/stitching/rework/export"
+        toolbarStart={
+          <SegmentedControl
+            aria-label="Show"
+            value={REWORK_VIEWS.find((view) => view.status === (table.filters.status ?? ""))?.value ?? "all"}
+            options={REWORK_VIEWS}
+            onValueChange={(next) =>
+              table.setFilters({ status: REWORK_VIEWS.find((view) => view.value === next)?.status ?? "" })
+            }
+          />
+        }
         onRowClick={
           canResolve
             ? (item) => (OPEN.includes(item.status) ? setDialog({ kind: "resolve", item, key: Date.now() }) : undefined)
@@ -514,8 +559,9 @@ export function ReworkPage() {
   const { filters, resetTo: setFilters } = useUrlFilters(["tab"]);
   const tab = filters.tab === "rejects" ? "rejects" : "rework";
   // Unfiltered totals for the tab labels; shares the dashboard's cached queries.
-  const toFix = useRework({ page: 1, pageSize: 1 }).data?.pending;
-  const rejected = useRejects({ page: 1, pageSize: 1 }).data?.pieces;
+  const open = useRework({ page: 1, pageSize: 1 }).data;
+  const unassigned = useRework({ status: "PENDING", page: 1, pageSize: 1 }).data;
+  const rejects = useRejects({ page: 1, pageSize: 1 }).data;
 
   return (
     <RequirePermission permission="stitching.view" title="Rework & Reject">
@@ -524,15 +570,49 @@ export function ReworkPage() {
         description="Pieces sent back for rework until they are fixed or rejected, and every rejected piece with its reason."
       >
         <div className="grid gap-4">
+          {open && unassigned && rejects ? (
+            <StatGrid>
+              <StatCard
+                label="To fix"
+                icon={RotateCcw}
+                value={open.pending.toLocaleString("en-IN")}
+                tone={open.pending > 0 ? "warning" : "default"}
+                context={`pieces in ${open.total} open rework ${open.total === 1 ? "entry" : "entries"}`}
+                href="/rework"
+              />
+              <StatCard
+                label="Not assigned yet"
+                icon={UserRoundPlus}
+                value={unassigned.total.toLocaleString("en-IN")}
+                tone={unassigned.total > 0 ? "warning" : "default"}
+                context={unassigned.total === 1 ? "entry waiting for someone to fix it" : "entries waiting for someone to fix them"}
+                href="/rework?status=PENDING"
+              />
+              <StatCard
+                label="Rejected"
+                icon={Ban}
+                value={rejects.pieces.toLocaleString("en-IN")}
+                tone={rejects.pieces > 0 ? "danger" : "default"}
+                context={`pieces written off in ${rejects.total} ${rejects.total === 1 ? "entry" : "entries"}`}
+                href="/rework?tab=rejects"
+              />
+            </StatGrid>
+          ) : (
+            <StatGrid aria-hidden>
+              {Array.from({ length: 3 }, (_, index) => (
+                <StatCardSkeleton key={index} />
+              ))}
+            </StatGrid>
+          )}
           <Tabs value={tab} onValueChange={(value) => setFilters({ tab: value === "rejects" ? "rejects" : "" })}>
             <TabsList>
               <TabsTrigger value="rework">
                 Rework
-                <TabsCount value={toFix} label="pieces to fix" />
+                <TabsCount value={open?.pending} label="pieces to fix" />
               </TabsTrigger>
               <TabsTrigger value="rejects">
                 Rejects
-                <TabsCount value={rejected} label="pieces rejected" />
+                <TabsCount value={rejects?.pieces} label="pieces rejected" />
               </TabsTrigger>
             </TabsList>
           </Tabs>

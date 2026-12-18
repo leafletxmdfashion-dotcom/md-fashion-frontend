@@ -7,10 +7,13 @@ import { toast } from "sonner";
 import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { DateField } from "@/components/ui/date-field";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { useKarigarOptions } from "@/features/production/hooks/use-production";
+import { CATEGORY_LABEL, karigarCode } from "@/features/production/lib/format";
 import { ApiError } from "@/lib/api-client";
 import { formatDate, todayISO } from "@/lib/dates";
 
@@ -28,7 +31,7 @@ export function apiErrors(caught: unknown): { fields: Record<string, string>; me
 
 /** Cancel + primary action, stacked on phones. */
 export function FormActions({ children }: { children: React.ReactNode }) {
-  return <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">{children}</div>;
+  return <DialogFooter>{children}</DialogFooter>;
 }
 
 /** "Garmi 2082" → "Garmi 2083": the last name with its number moved on, as a starting point. */
@@ -95,6 +98,20 @@ export function StartSeasonDialog({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const first = data.seasons.length === 0;
+  // With no season open, these are the people who were working up to now. Reviewed here; anyone
+  // left out stays on file and can be restored later.
+  const staff = useKarigarOptions();
+  const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
+  const people = staff.data ?? [];
+  const keep = (id: string, on: boolean) =>
+    setLeft((current) => {
+      const next = new Set(current);
+
+      if (on) next.delete(id);
+      else next.add(id);
+
+      return next;
+    });
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -111,7 +128,13 @@ export function StartSeasonDialog({
     if (Object.keys(nextErrors).length > 0) return;
 
     try {
-      const season = await startSeason.mutateAsync({ name: name.trim(), startDate, notes: notes.trim() || null });
+      const season = await startSeason.mutateAsync({
+        name: name.trim(),
+        startDate,
+        notes: notes.trim() || null,
+        // If the list could not be loaded, the server carries everyone active forward.
+        ...(staff.data ? { rosterIds: people.filter((person) => !left.has(person.id)).map((person) => person.id) } : {}),
+      });
 
       toast.success(`${season.name} has started.`);
       onOpenChange(false);
@@ -126,20 +149,18 @@ export function StartSeasonDialog({
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
+      <DialogContent className="sm:max-w-md">
         {intro ? (
-          <div className="grid gap-3">
-            <span className="grid size-11 place-items-center rounded-full bg-primary-soft text-primary">
+          <DialogHeader>
+            <span className="mb-1.5 grid size-10 place-items-center rounded-full bg-primary-soft text-primary">
               <CalendarPlus className="size-5" aria-hidden />
             </span>
-            <DialogHeader className="gap-1.5">
-              <DialogTitle className="text-lg font-semibold">{intro.title}</DialogTitle>
-              <DialogDescription>{intro.description}</DialogDescription>
-            </DialogHeader>
-          </div>
+            <DialogTitle>{intro.title}</DialogTitle>
+            <DialogDescription>{intro.description}</DialogDescription>
+          </DialogHeader>
         ) : (
           <DialogHeader>
-            <DialogTitle className="text-lg font-semibold">{first ? "Start your first season" : "Start season"}</DialogTitle>
+            <DialogTitle>{first ? "Start your first season" : "Start season"}</DialogTitle>
             <DialogDescription>New work is counted in this season once it starts.</DialogDescription>
           </DialogHeader>
         )}
@@ -188,6 +209,43 @@ export function StartSeasonDialog({
               onChange={(event) => setNotes(event.target.value)}
             />
           </Field>
+          {people.length > 0 ? (
+            <fieldset className="grid gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <legend className="text-sm font-medium">
+                  Staff for this season{" "}
+                  <span className="font-normal text-muted-foreground">
+                    {people.length - left.size} of {people.length}
+                  </span>
+                </legend>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setLeft(left.size > 0 ? new Set() : new Set(people.map((person) => person.id)))}
+                >
+                  {left.size > 0 ? "Select all" : "Clear all"}
+                </Button>
+              </div>
+              <ul className="grid max-h-48 gap-0.5 overflow-y-auto rounded-lg border p-1.5">
+                {people.map((person) => (
+                  <li key={person.id}>
+                    <label className="flex min-h-9 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm hover:bg-muted/60">
+                      <Checkbox checked={!left.has(person.id)} onCheckedChange={(on) => keep(person.id, on === true)} />
+                      <span className="min-w-0 flex-1 truncate">{person.name}</span>
+                      <span className="shrink-0 text-[13px] text-muted-foreground">
+                        {karigarCode(person.number)} · {CATEGORY_LABEL[person.category]}
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-[13px] text-muted-foreground">
+                Untick anyone not working this season. They stay on file with their ledger, and can be restored any
+                time from Staff &amp; Karigar.
+              </p>
+            </fieldset>
+          ) : null}
           <p className="text-[13px] text-muted-foreground">
             No end date to plan. You end the season when the work is done.
           </p>

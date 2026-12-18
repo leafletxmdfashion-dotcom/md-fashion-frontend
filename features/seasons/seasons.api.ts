@@ -45,6 +45,8 @@ export interface StartInput {
   name: string;
   startDate: string;
   notes: string | null;
+  /** The people reviewed and kept for this season. Left out: everyone active carries on. */
+  rosterIds?: string[];
 }
 
 export interface SeasonFigures {

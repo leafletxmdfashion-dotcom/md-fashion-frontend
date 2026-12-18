@@ -91,7 +91,8 @@ export const BATCH_STATUS: Record<BatchStatus, { label: string; tone: StatusTone
   DRAFT: { label: "Draft", tone: "neutral" },
   ISSUED: { label: "Fabric issued", tone: "warning" },
   FINALIZED: { label: "Finalized", tone: "success" },
-  REVERSED: { label: "Reversed", tone: "danger" },
+  REVERSED: { label: "Deleted", tone: "danger" },
+  DELETED: { label: "Deleted", tone: "danger" },
 };
 
 /** The system's job roles (see the Roles screen), named as there. */

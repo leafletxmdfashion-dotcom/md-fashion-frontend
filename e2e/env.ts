@@ -19,8 +19,9 @@ const dotEnv = backendDotEnv();
 const databaseUrl =
   process.env.E2E_DATABASE_URL ?? (dotEnv.TEST_DATABASE_URL ?? "").replace(/\/[^/?]+(\?|$)/, "/garment_e2e$1");
 
-const appPort = 3100;
-const apiPort = 5100;
+// Override when another project already holds a port: E2E_APP_PORT=3110 E2E_API_PORT=5110 npm run test:e2e
+const appPort = Number(process.env.E2E_APP_PORT) || 3100;
+const apiPort = Number(process.env.E2E_API_PORT) || 5100;
 
 export const E2E = {
   backendDir,

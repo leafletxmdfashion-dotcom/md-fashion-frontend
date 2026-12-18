@@ -34,7 +34,7 @@ test("new cutting: typed lot, item and Thaan on one page, finalized into stock, 
     await post("/api/v1/fabrics/inwards", {
       fabricName: "Polo Pique",
       unit: "KG",
-      inwardDate: new Date().toISOString().slice(0, 10),
+      inwardDate: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kathmandu" }).format(new Date()),
       quantity: 100,
       rate: 500,
     });
@@ -126,10 +126,11 @@ test("new cutting: typed lot, item and Thaan on one page, finalized into stock, 
   await page.goto("/cutting");
   // By lot, not number: other specs may have posted cuttings first.
   await page.getByRole("row", { name: /LOT-45/ }).getByRole("link", { name: /CUT-\d{4}/ }).click();
-  await page.getByRole("button", { name: "Reverse cutting" }).click();
-  await page.getByLabel("Reason").fill("Wrong Pala weight was used");
-  await page.getByRole("button", { name: "Reverse cutting" }).click();
-  await expect(page.getByText("Reversed", { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Delete cutting" }).click();
+  const gone = page.getByRole("dialog", { name: /Delete cutting CUT-\d{4}\?/ });
+  await gone.getByLabel("Reason (optional)").fill("Wrong Pala weight was used");
+  await gone.getByRole("button", { name: "Delete cutting" }).click();
+  await expect(page.getByText("Deleted", { exact: true }).filter({ visible: true }).first()).toBeVisible();
 
   await expect(await fabricStock(page, "Polo Pique")).toContainText("100 kg");
 });

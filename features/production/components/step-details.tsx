@@ -43,13 +43,9 @@ function MasterSelect({
   onChange: (id: string) => void;
   invalid: boolean;
 }) {
-  // Any active karigar can cut; cutting masters are listed first.
-  const masters = useKarigarOptions();
+  const masters = useKarigarOptions("CUTTING_MASTER", "CUTTING");
 
-  const sorted = [...(masters.data ?? [])].sort(
-    (a, b) =>
-      Number(b.category === "CUTTING_MASTER") - Number(a.category === "CUTTING_MASTER") || a.name.localeCompare(b.name),
-  );
+  const sorted = masters.data ?? [];
 
   const items = sorted.map((master) => ({
     value: master.id,
@@ -80,7 +76,7 @@ function MasterSelect({
       </Select>
       {masters.data?.length === 0 ? (
         <p className="text-xs text-muted-foreground">
-          No karigars yet.{" "}
+          No active cutting masters yet.{" "}
           <Link href="/karigar" className="text-link hover:underline">
             Add one in Staff &amp; Karigar
           </Link>

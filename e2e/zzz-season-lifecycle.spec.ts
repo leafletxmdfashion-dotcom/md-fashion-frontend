@@ -165,7 +165,8 @@ test("an owner ends seasons early or in the future, reopens one, and reads accur
   }, today);
 
   expect(refused.status).toBe(409);
-  expect(refused.body.error.message).toContain(`${current.name} is closed, so nothing can be dated ${ad(today)}`);
+  // No season is open, so no date at all can be posted: the answer says that, not which season closed.
+  expect(refused.body.error.message).toBe("No season is open. Start the next season on the Seasons page first.");
 
   // ── A season that starts in the future. ──
   const future = addDays(today, 10);

@@ -17,7 +17,8 @@ import type {
 
 export const stitchingKeys = {
   all: ["stitching"] as const,
-  teams: (activeOnly: boolean, kind?: TeamKind) => [...stitchingKeys.all, "teams", activeOnly, kind ?? "ALL"] as const,
+  teamLists: () => [...stitchingKeys.all, "teams"] as const,
+  teams: (activeOnly: boolean, kind?: TeamKind) => [...stitchingKeys.teamLists(), activeOnly, kind ?? "ALL"] as const,
   lots: (search: string) => [...stitchingKeys.all, "lots", search] as const,
   balance: (lotId: string) => [...stitchingKeys.all, "balance", lotId] as const,
   issues: (filters: ListFilters) => [...stitchingKeys.all, "issues", filters] as const,
@@ -34,6 +35,9 @@ function params(filters: ListFilters) {
 
 // Postings touch stock, earnings and cost in one transaction; allow for a far-away database.
 const POSTING = { timeout: 60_000 };
+
+/** One key per submission: sent again after a lost reply, the server answers with the first result. */
+const once = (idempotencyKey: string) => ({ ...POSTING, headers: { "Idempotency-Key": idempotencyKey } });
 
 export const stitchingApi = {
   async teams(activeOnly: boolean, kind: TeamKind | undefined, signal?: AbortSignal): Promise<JogadiTeam[]> {
@@ -71,8 +75,10 @@ export const stitchingApi = {
   },
 
   /** One issue per team, posted together. */
-  async createIssue(input: IssueInput): Promise<IssueDetail[]> {
-    return (await unwrap(api.post<ApiSuccess<{ issues: IssueDetail[] }>>("/stitching/issues", input, POSTING))).issues;
+  async createIssue({ idempotencyKey, ...input }: IssueInput & { idempotencyKey: string }): Promise<IssueDetail[]> {
+    return (
+      await unwrap(api.post<ApiSuccess<{ issues: IssueDetail[] }>>("/stitching/issues", input, once(idempotencyKey)))
+    ).issues;
   },
 
   async reverseIssue({ id, reason }: { id: string; reason: string }): Promise<IssueDetail> {
@@ -89,12 +95,54 @@ export const stitchingApi = {
     ).issue;
   },
 
-  async receive({ issueId, ...input }: ReceiptInput & { issueId: string }): Promise<IssueDetail> {
+  async receive({
+    issueId,
+    idempotencyKey,
+    ...input
+  }: ReceiptInput & { issueId: string; idempotencyKey: string }): Promise<IssueDetail> {
     return (
       await unwrap(
-        api.post<ApiSuccess<{ issue: IssueDetail }>>(`/stitching/issues/${issueId}/receipts`, input, POSTING),
+        api.post<ApiSuccess<{ issue: IssueDetail }>>(
+          `/stitching/issues/${issueId}/receipts`,
+          input,
+          once(idempotencyKey),
+        ),
       )
     ).issue;
+  },
+
+  /** Delete (reason optional). Refused with the entries built on it; the delete dialog previews those first. */
+  async deleteIssue({ id, reason, currentSeason }: { id: string; reason: string | null; currentSeason?: boolean }): Promise<void> {
+    await api.delete(`/stitching/issues/${id}`, { ...POSTING, data: { reason, currentSeason } });
+  },
+
+  async deleteReceipt({ id, reason, currentSeason }: { id: string; reason: string | null; currentSeason?: boolean }): Promise<void> {
+    await api.delete(`/stitching/receipts/${id}`, { ...POSTING, data: { reason, currentSeason } });
+  },
+
+  /** Corrects the work, notes and unreceived pieces of an issue, in place. */
+  async editIssue({
+    id,
+    ...input
+  }: {
+    id: string;
+    operation: string;
+    notes: string | null;
+    /** Left out, these three stay as they are. A new rate re-prices pay already posted. */
+    issueDate?: string;
+    rate?: number;
+    rateReason?: string | null;
+    /** Only while nothing has come back. */
+    assignee?: { teamId: string } | { karigarId: string } | { karigarIds: string[] };
+    lines: { id: string; quantity: number }[];
+  }): Promise<IssueDetail> {
+    return (await unwrap(api.patch<ApiSuccess<{ issue: IssueDetail }>>(`/stitching/issues/${id}`, input, POSTING))).issue;
+  },
+
+  /** Replaces a receipt: the old version's pieces and pay are taken back and the corrected one posted, same number. */
+  async editReceipt({ id, ...input }: ReceiptInput & { id: string }): Promise<IssueDetail> {
+    return (await unwrap(api.patch<ApiSuccess<{ issue: IssueDetail }>>(`/stitching/receipts/${id}`, input, POSTING)))
+      .issue;
   },
 
   async reverseReceipt({ id, reason }: { id: string; reason: string }): Promise<IssueDetail> {

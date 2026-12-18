@@ -37,6 +37,7 @@ function impact(patch: Partial<Impact> = {}): Impact {
     chainEffects: ["Patta cloth stock 170 → 70 kg"],
     chainToken: "a".repeat(64),
     canUndoChain: true,
+    seasonCorrection: null,
     ...patch,
   };
 }
@@ -64,7 +65,53 @@ describe("DeleteDialog", () => {
     expect(await screen.findByText("Patta cloth stock 170 → 70 kg")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Delete purchase" }));
 
-    await waitFor(() => expect(onDelete).toHaveBeenCalledWith(null));
+    await waitFor(() => expect(onDelete).toHaveBeenCalledWith(null, {}));
+  });
+
+  it("corrects a closed season's record in the current season, with a reason", async () => {
+    serve(impact({ canUndoChain: false, seasonCorrection: { season: "Winter 2082", openSeason: "Summer 2083", allowed: true } }));
+    const onDelete = vi.fn().mockResolvedValue(undefined);
+
+    renderWithClient(
+      <DeleteDialog
+        kind="inward"
+        id="p1"
+        title="Delete purchase P-12?"
+        confirmLabel="Delete purchase"
+        onDelete={onDelete}
+        onOpenChange={vi.fn()}
+      />,
+    );
+
+    expect(await screen.findByText(/P-12 belongs to the ended season Winter 2082/)).toBeInTheDocument();
+    expect(screen.getByText("Summer 2083")).toBeInTheDocument();
+
+    const confirm = screen.getByRole("button", { name: "Correct in current season" });
+
+    // The reason is what a later reader of the closed season gets: required.
+    expect(confirm).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Bale never delivered" } });
+    fireEvent.click(confirm);
+
+    await waitFor(() => expect(onDelete).toHaveBeenCalledWith("Bale never delivered", { currentSeason: true }));
+  });
+
+  it("asks for a season to be started when none is open", async () => {
+    serve(impact({ canUndoChain: false, seasonCorrection: { season: "Winter 2082", openSeason: null, allowed: true } }));
+
+    renderWithClient(
+      <DeleteDialog
+        kind="inward"
+        id="p1"
+        title="Delete purchase P-12?"
+        confirmLabel="Delete purchase"
+        onDelete={vi.fn()}
+        onOpenChange={vi.fn()}
+      />,
+    );
+
+    expect(await screen.findByRole("link", { name: "Start a season" })).toHaveAttribute("href", "/seasons");
+    expect(screen.queryByRole("button", { name: "Correct in current season" })).not.toBeInTheDocument();
   });
 
   it("lists what blocks it and offers Undo everything", async () => {

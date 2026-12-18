@@ -104,13 +104,18 @@ export const useUpdateTeam = () => useStitchingMutation(stitchingApi.updateTeam)
 
 export const useCreateIssue = () => useStitchingMutation(stitchingApi.createIssue);
 
-export const useReverseIssue = () => useStitchingMutation(stitchingApi.reverseIssue);
+export const useDeleteIssue = () => useStitchingMutation(stitchingApi.deleteIssue);
 
-export const useSetIssueRate = () => useStitchingMutation(stitchingApi.setRate);
+export const useDeleteReceipt = () => useStitchingMutation(stitchingApi.deleteReceipt);
+
 
 export const useReceive = () => useStitchingMutation(stitchingApi.receive);
 
-export const useReverseReceipt = () => useStitchingMutation(stitchingApi.reverseReceipt);
+export const useEditIssue = () => useStitchingMutation(stitchingApi.editIssue);
+
+export const useEditReceipt = () => useStitchingMutation(stitchingApi.editReceipt);
+
+
 
 export const useUpdateRework = () => useStitchingMutation(stitchingApi.updateRework);
 

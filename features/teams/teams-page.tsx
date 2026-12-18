@@ -90,6 +90,7 @@ interface Person {
   name: string;
   code: string;
   category: KarigarCategory;
+  active: boolean;
 }
 
 /** Type picker: two cards, one per team kind. Fixed once the team exists. */
@@ -151,10 +152,11 @@ function TeamDialog({
   defaultKind: TeamKind;
   onOpenChange: (open: boolean) => void;
 }) {
-  const karigars = useKarigarOptions();
   const create = useCreateTeam();
   const update = useUpdateTeam();
   const [kind, setKind] = useState<TeamKind>(team?.kind ?? defaultKind);
+  // Only people whose job fits the team's work can join it.
+  const karigars = useKarigarOptions(undefined, kind === "PACKING" ? "PACKING" : "STITCHING");
   const [name, setName] = useState(team?.name ?? "");
   const [active, setActive] = useState(team?.active ?? true);
   const [notes, setNotes] = useState(team?.notes ?? "");
@@ -165,6 +167,7 @@ function TeamDialog({
       name: member.name,
       code: member.code,
       category: member.category,
+      active: member.active,
     })) ?? [],
   );
   const [pickerKey, setPickerKey] = useState(0);
@@ -180,13 +183,17 @@ function TeamDialog({
       name: karigar.name,
       code: karigarCode(karigar.number),
       category: karigar.category,
+      active: true,
     }));
+
+  const clearMemberError = () =>
+    setErrors((current) => Object.fromEntries(Object.entries(current).filter(([key]) => key !== "members")));
 
   const add = (person: Person | null) => {
     if (!person) return;
 
     setMembers((current) => [...current, person]);
-    setErrors((current) => Object.fromEntries(Object.entries(current).filter(([key]) => key !== "members")));
+    clearMemberError();
     // Remount the picker so it empties for the next name.
     setPickerKey((key) => key + 1);
   };
@@ -199,7 +206,7 @@ function TeamDialog({
 
     if (!name.trim()) next.name = "Enter the team name.";
 
-    if (members.length === 0) next.members = "Add at least one member.";
+    if (!team && members.length === 0) next.members = "Add at least one member.";
 
     setErrors(next);
 
@@ -237,7 +244,7 @@ function TeamDialog({
           <DialogTitle>{team ? `Edit ${team.name}` : "New team"}</DialogTitle>
           <DialogDescription>
             {team
-              ? "Changes apply to new work only. Work already given keeps the team it was given to."
+              ? "New work goes to active members. Inactive members can return when reactivated. Work already given keeps its original members."
               : "Group karigars who work and get paid together. Pay is split equally between members."}
           </DialogDescription>
         </DialogHeader>
@@ -257,7 +264,7 @@ function TeamDialog({
               {errors.kind ? <p className="text-xs text-destructive">{errors.kind}</p> : null}
             </section>
 
-            <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+            <div className={cn("grid gap-4 sm:items-start", team && "sm:grid-cols-[minmax(0,1fr)_auto]")}>
               <Field id="team-name" label="Team name" error={errors.name}>
                 <Input
                   {...fieldProps("team-name", errors.name)}
@@ -333,14 +340,19 @@ function TeamDialog({
                           {member.code} · {CATEGORY_LABEL[member.category]}
                         </p>
                       </div>
+                      {!member.active ? <StatusChip tone="neutral">Inactive</StatusChip> : null}
                       <Button
                         type="button"
                         variant="ghost"
-                        size="icon-sm"
+                        size="sm"
                         aria-label={`Remove ${member.name}`}
-                        onClick={() => setMembers((current) => current.filter((item) => item.id !== member.id))}
+                        onClick={() => {
+                          setMembers((current) => current.filter((item) => item.id !== member.id));
+                          clearMemberError();
+                        }}
                       >
                         <X aria-hidden />
+                        <span>Remove</span>
                       </Button>
                     </li>
                   ))}
@@ -353,7 +365,7 @@ function TeamDialog({
               {errors.members ? <p className="text-xs text-destructive">{errors.members}</p> : null}
               {karigars.data?.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  No karigars yet.{" "}
+                  No active karigars available.{" "}
                   <Link href="/karigar" className="text-link hover:underline">
                     Add them in Staff &amp; Karigar
                   </Link>
@@ -383,11 +395,11 @@ function TeamDialog({
             )}
           </div>
 
-          <DialogFooter className="m-0 items-center border-t bg-muted/40 px-6 py-3 sm:justify-between">
+          <DialogFooter className="m-0 border-t bg-surface-subtle px-4 py-3 sm:items-center sm:justify-between sm:px-6">
             <p className="hidden text-xs text-muted-foreground sm:block">
               {KIND[kind].title} · {members.length} {members.length === 1 ? "member" : "members"} · split equally
             </p>
-            <div className="flex gap-2">
+            <div className="flex flex-col-reverse gap-2 sm:flex-row">
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
@@ -406,7 +418,8 @@ function TeamDialog({
 function TeamCard({ team, canManage, onEdit }: { team: Team; canManage: boolean; onEdit: () => void }) {
   const { icon: Icon, label } = KIND[team.kind];
   const shown = team.members.slice(0, 5);
-  const names = team.members.map((member) => member.name).join(", ");
+  const names = team.members.map((member) => (member.active ? member.name : `${member.name} (inactive)`)).join(", ");
+  const hasActiveMembers = team.members.some((member) => member.active);
 
   return (
     <li className={cn("grid content-start gap-4 rounded-lg border bg-card p-4", !team.active && "opacity-75")}>
@@ -420,10 +433,12 @@ function TeamCard({ team, canManage, onEdit }: { team: Team; canManage: boolean;
             {team.code} · {label}
           </p>
         </div>
-        {team.active ? (
+        {!team.active ? (
+          <StatusChip tone="neutral">Inactive</StatusChip>
+        ) : hasActiveMembers ? (
           <StatusChip tone="success">Active</StatusChip>
         ) : (
-          <StatusChip tone="neutral">Inactive</StatusChip>
+          <StatusChip tone="neutral">No active members</StatusChip>
         )}
       </div>
 
@@ -440,7 +455,7 @@ function TeamCard({ team, canManage, onEdit }: { team: Team; canManage: boolean;
         </div>
         <p className="min-w-0 truncate text-[13px] text-muted-foreground" title={names}>
           <span className="sr-only">Members: </span>
-          {names}
+          {names || "No members"}
         </p>
       </div>
 

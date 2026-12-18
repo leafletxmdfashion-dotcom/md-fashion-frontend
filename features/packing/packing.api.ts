@@ -34,12 +34,15 @@ export interface PackingSummary {
   earningThisMonth: string | null;
 }
 
-/** Who packed: a packing team, or (entries from before teams) one person. */
+/** Who packed: a packing team, one person, or nobody paid (NONE: name reads "No packing pay"). */
 export interface PackedBy {
-  kind: "TEAM" | "PERSON";
-  id: string;
+  kind: "TEAM" | "PERSON" | "NONE";
+  id: string | null;
   name: string;
 }
+
+/** ASSIGNED: a team or person is paid (the rate may be pending). UNASSIGNED: no packing pay. */
+export type PackPayMode = "ASSIGNED" | "UNASSIGNED";
 
 export interface PackingEntryRow {
   id: string;
@@ -48,6 +51,7 @@ export interface PackingEntryRow {
   status: "POSTED" | "REVERSED";
   lot: { id: string; lotNumber: string; articleName: string };
   packedBy: PackedBy;
+  payMode: PackPayMode;
   pieces: number;
   sizes: string;
   rate: string | null;
@@ -72,6 +76,7 @@ export interface PackingEntry {
   packedBy: PackedBy;
   /** The team as it was when packed, each with their equal share of the pay (null without money). */
   members: { karigarId: string; name: string; earning: string | null }[];
+  payMode: PackPayMode;
   pieces: number;
   rate: string | null;
   ratePending: boolean;
@@ -130,6 +135,8 @@ export interface PackInput {
   /** A packing team, or packerId for one person packing on their own. */
   teamId?: string;
   packerId?: string;
+  /** UNASSIGNED: no team, person or rate; the pieces go to the godown with no packing pay. */
+  payMode?: PackPayMode;
   /** Null = rate pending: set it later from the entry. */
   rate: number | null;
   packDate: string;
@@ -191,10 +198,9 @@ export const packingApi = {
     ).entry;
   },
 
-  async reverse({ id, reason }: { id: string; reason: string }) {
-    return (
-      await unwrap(api.post<ApiSuccess<{ entry: PackingEntry }>>(`/packing/entries/${id}/reverse`, { reason }, POSTING))
-    ).entry;
+  /** Delete (reason optional). Refused with the dispatches that took its pieces; the dialog previews those. */
+  async remove({ id, reason, currentSeason }: { id: string; reason: string | null; currentSeason?: boolean }): Promise<void> {
+    await api.delete(`/packing/entries/${id}`, { ...POSTING, data: { reason, currentSeason } });
   },
 };
 
@@ -264,6 +270,6 @@ export const useLastPackingRate = (lotId: string, teamId: string, enabled: boole
 
 export const usePack = () => useFlowMutation(packingApi.pack);
 
-export const useReversePacking = () => useFlowMutation(packingApi.reverse);
+export const useDeletePacking = () => useFlowMutation(packingApi.remove);
 
 export const useSetPackingRate = () => useFlowMutation(packingApi.setRate);

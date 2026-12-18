@@ -8,7 +8,7 @@ import { login } from "./helpers";
 // test reverses the packing the first test posted.
 test.describe.configure({ mode: "serial" });
 
-const today = new Date().toISOString().slice(0, 10);
+const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kathmandu" }).format(new Date());
 
 async function signIn(page: Page, email: string) {
   await page.context().clearCookies();
@@ -321,7 +321,7 @@ test("an owner reads a lot's cost sheet, adds a cost, runs reports and sets lot 
   await expect(page.getByText("Settings saved.")).toBeVisible();
 });
 
-test("an admin's reversal happens straight away: there are no approvals", async ({ page }) => {
+test("an admin's delete happens straight away: there are no approvals", async ({ page }) => {
   test.setTimeout(120_000);
   await signIn(page, "admin@garment.test");
   await page.goto("/packing?tab=entries");
@@ -329,10 +329,11 @@ test("an admin's reversal happens straight away: there are no approvals", async 
 
   const entry = page.getByRole("dialog", { name: /PK-\d{4}/ });
 
-  await entry.getByRole("button", { name: "Reverse…" }).click();
-  await entry.getByLabel("Why reverse?").fill("Packed into the wrong cartons");
-  await entry.getByRole("button", { name: "Reverse entry" }).click();
-  await expect(page.getByText(/PK-\d{4} reversed\./)).toBeVisible();
+  await entry.getByRole("button", { name: "Delete…" }).click();
+  const confirm = page.getByRole("dialog", { name: /^Delete packing PK-\d{4}\?$/ });
+  await confirm.getByLabel("Reason (optional)").fill("Packed into the wrong cartons");
+  await confirm.getByRole("button", { name: "Delete entry" }).click();
+  await expect(page.getByText(/PK-\d{4} deleted\./)).toBeVisible();
   await page.goto("/packing");
   await expect(page.getByRole("row", { name: /MG-1/ })).toContainText("83");
 
