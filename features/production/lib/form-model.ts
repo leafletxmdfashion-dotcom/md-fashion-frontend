@@ -196,6 +196,30 @@ export function batchValues(batch: Batch): CuttingFormValues {
   };
 }
 
+/**
+ * A finalized cutting opened for correction: every Thaan is entered again (the corrected cutting
+ * posts them afresh). Figures finalizing worked out, not typed, start blank so they follow a changed
+ * weight: Pala that matched the estimate, and a zero return.
+ */
+export function correctionValues(batch: Batch): CuttingFormValues {
+  const values = batchValues(batch);
+  const posted = batch.colours.flatMap((colour) => colour.rolls);
+
+  return {
+    ...values,
+    rolls: values.rolls.map((roll) => {
+      const was = posted.find((item) => item.id === roll.rollId);
+
+      return {
+        ...roll,
+        status: "DRAFT",
+        confirmedLayers: was && was.confirmedPala === was.estimatedPala ? "" : roll.confirmedLayers,
+        returnedKg: Number(roll.returnedKg) > 0 ? roll.returnedKg : "",
+      };
+    }),
+  };
+}
+
 /** One colour of the batch: its name, its saved id if any, and which form rows are its Thaan. */
 export interface ColourGroup {
   name: string;

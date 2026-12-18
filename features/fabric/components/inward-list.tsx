@@ -1,6 +1,6 @@
 "use client";
 
-import { Eye, EyeOff, Layers, PackagePlus, Plus, ReceiptText, Wallet } from "lucide-react";
+import { Layers, PackagePlus, Plus, ReceiptText, Wallet } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -8,13 +8,15 @@ import { DeleteDialog } from "@/components/corrections/delete-dialog";
 import { RowMenuItems } from "@/components/row-menu";
 
 import { DataTable, useDataTableState, type DataColumn } from "@/components/data-table/data-table";
-import { StatCard, StatCardSkeleton } from "@/components/stat-card";
+import { StatCard, StatCardSkeleton, StatGrid } from "@/components/stat-card";
 import { StatusChip } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { canCorrect, hasPermission } from "@/features/auth/lib/permissions";
 import { cn } from "@/lib/utils";
 import { CarriedChip } from "@/features/seasons/carried-chip";
+import { NeedsSeason } from "@/features/seasons/season-gate";
 
 import { useDeleteInward, useFabricOptions, useInwards } from "../hooks/use-fabric";
 import { formatDate, formatMoney, formatQty, inwardNumber, UNIT_LABEL } from "../lib/format";
@@ -180,29 +182,28 @@ export function InwardList() {
       title="Purchase / Inward"
       description="Fabric received from suppliers. Adding a purchase creates the fabric if it is new and adds it to stock through the ledger."
       actions={
-        canPost ? (
+        <NeedsSeason>
+        {canPost ? (
           <Button onClick={() => setDialog({ kind: "purchase", key: Date.now() })}>
             <Plus aria-hidden />
             Add purchase
           </Button>
-        ) : null
+        ) : null}
+        </NeedsSeason>
       }
     >
       <div className="grid gap-4">
         {/* Totals follow the search and filters; reversed purchases do not count. */}
         {!data ? (
           inwards.isError ? null : (
-            <div className={cn("grid gap-3", canSeeCost ? "sm:grid-cols-3" : "sm:grid-cols-2")} aria-hidden>
-              {Array.from({ length: canSeeCost ? 3 : 2 }, (_, index) => (
+            <StatGrid aria-hidden>
+              {Array.from({ length: canSeeCost ? 4 : 2 }, (_, index) => (
                 <StatCardSkeleton key={index} />
               ))}
-            </div>
+            </StatGrid>
           )
         ) : (
-          <section
-            aria-label="Purchase totals"
-            className={cn("grid gap-3", canSeeCost ? "sm:grid-cols-3" : "sm:grid-cols-2")}
-          >
+          <StatGrid role="region" aria-label="Purchase totals">
             <StatCard
               label="Purchases"
               icon={PackagePlus}
@@ -223,7 +224,17 @@ export function InwardList() {
                 context="posted purchases"
               />
             ) : null}
-          </section>
+            {canSeeCost ? (
+              <StatCard
+                label="Waiting for bill"
+                icon={ReceiptText}
+                value={data.billsPending.toLocaleString("en-IN")}
+                tone={data.billsPending > 0 ? "warning" : "default"}
+                context={data.billsPending === 1 ? "purchase without a rate yet" : "purchases without a rate yet"}
+                onClick={() => table.setFilters({ billStatus: "PENDING", deleted: "" })}
+              />
+            ) : null}
+          </StatGrid>
         )}
         <DataTable
           id="fabric-purchases"
@@ -247,6 +258,22 @@ export function InwardList() {
               : "Posted purchases appear here.",
           }}
           toolbarStart={
+            <>
+            <SegmentedControl
+              aria-label="Show"
+              value={showDeleted ? "deleted" : waitingOnly ? "waiting" : "all"}
+              options={[
+                { value: "all", label: "Posted" },
+                ...(canSeeCost ? [{ value: "waiting", label: "Waiting for bill" }] : []),
+                { value: "deleted", label: "With deleted" },
+              ]}
+              onValueChange={(next) =>
+                table.setFilters({
+                  billStatus: next === "waiting" ? "PENDING" : "",
+                  deleted: next === "deleted" ? "1" : "",
+                })
+              }
+            />
             <FabricCombobox
               aria-label="Filter by fabric"
               placeholder="All fabrics"
@@ -256,6 +283,7 @@ export function InwardList() {
               clearable
               className="w-full sm:w-56"
             />
+            </>
           }
           extraFilters={[
             ...(table.filters.fabricId
@@ -272,31 +300,6 @@ export function InwardList() {
               : []),
           ]}
           exportPath="/fabrics/inwards/export"
-          toolbarEnd={
-            <>
-              {data && (data.billsPending > 0 || waitingOnly) ? (
-                <Button
-                  variant={waitingOnly ? "secondary" : "outline"}
-                  aria-pressed={waitingOnly}
-                  onClick={() => table.setFilters({ billStatus: waitingOnly ? "" : "PENDING" })}
-                >
-                  <ReceiptText aria-hidden />
-                  Waiting for bill
-                  <span className="rounded-full bg-warning-soft px-1.5 text-xs text-warning tabular-nums">
-                    {data.billsPending}
-                  </span>
-                </Button>
-              ) : null}
-              <Button
-                variant={showDeleted ? "secondary" : "outline"}
-                aria-pressed={showDeleted}
-                onClick={() => table.setFilters({ deleted: showDeleted ? "" : "1" })}
-              >
-                {showDeleted ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
-                {showDeleted ? "Hide deleted" : "Show deleted"}
-              </Button>
-            </>
-          }
           rowHref={(inward) => `/fabric/purchases/${inward.id}`}
           rowActions={(inward) => {
             const editable = !inward.reversal && canCorrect(user, "fabric.reverse", inward);
@@ -344,9 +347,9 @@ export function InwardList() {
           title={`Delete purchase ${inwardNumber(dialog.inward.number)}?`}
           confirmLabel="Delete purchase"
           onOpenChange={close}
-          onDelete={async (reason) => {
+          onDelete={async (reason, season) => {
             const number = inwardNumber(dialog.inward!.number);
-            await remove.mutateAsync({ id: dialog.inward!.id, reason });
+            await remove.mutateAsync({ id: dialog.inward!.id, reason, ...season });
             toast.success(`${number} deleted.`);
             setDialog(null);
           }}

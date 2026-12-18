@@ -3,9 +3,10 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { fabricKeys } from "@/features/fabric/api/fabric.api";
+import { stitchingKeys } from "@/features/stitching/api/stitching.api";
 
 import { productionApi, productionKeys } from "../api/production.api";
-import type { ListFilters } from "../types/production.types";
+import type { ListFilters, WorkPurpose } from "../types/production.types";
 
 // Paged lists keep showing the previous page while the next one loads (no layout jump).
 
@@ -46,10 +47,14 @@ export function useKarigars(filters: ListFilters) {
   });
 }
 
-export function useKarigarOptions(category?: string) {
+/**
+ * People for a picker. With a purpose, only those on the open season's roster whose job fits the
+ * work; "PAYEE" lists everyone, so someone who has left can still be paid what they are owed.
+ */
+export function useKarigarOptions(category?: string, purpose?: WorkPurpose | "PAYEE") {
   return useQuery({
-    queryKey: productionKeys.karigarOptions(category),
-    queryFn: ({ signal }) => productionApi.karigarOptions(category, signal),
+    queryKey: productionKeys.karigarOptions(category, purpose),
+    queryFn: ({ signal }) => productionApi.karigarOptions(category, purpose, signal),
   });
 }
 
@@ -84,6 +89,25 @@ export const useIssueBatch = () => useProductionMutation(productionApi.issue);
 
 export const useFinalizeBatch = () => useProductionMutation(productionApi.finalize);
 
-export const useReverseBatch = () => useProductionMutation(productionApi.reverse);
+export const useDeleteCutting = () => useProductionMutation(productionApi.deleteCutting);
 
-export const useSaveKarigar = () => useProductionMutation(productionApi.saveKarigar);
+function useKarigarMutation<TInput, TResult>(mutationFn: (input: TInput) => Promise<TResult>) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn,
+    onSettled: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: productionKeys.all }),
+        queryClient.invalidateQueries({ queryKey: stitchingKeys.teamLists() }),
+        queryClient.invalidateQueries({ queryKey: ["payments"] }),
+      ]);
+    },
+  });
+}
+
+export const useSaveKarigar = () => useKarigarMutation(productionApi.saveKarigar);
+
+export const useSetKarigarActive = () => useKarigarMutation(productionApi.setKarigarActive);
+
+export const useSetSeasonMembership = () => useKarigarMutation(productionApi.setSeasonMembership);

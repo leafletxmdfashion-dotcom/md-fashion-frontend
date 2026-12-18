@@ -6,16 +6,9 @@ import { toast } from "sonner";
 
 import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
+import { FormDialog, FormSection } from "@/components/form/form-dialog";
 import { SuggestInput } from "@/components/form/suggest-input";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { ApiError } from "@/lib/api-client";
@@ -43,8 +36,7 @@ export function AddBillDialog({ inward, onOpenChange }: { inward: Inward; onOpen
   const typed = RATE.test(rate.trim()) ? Number(rate) : null;
   const amount = typed === null ? null : Math.round(typed * inward.quantity * 100) / 100;
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const submit = async () => {
     setFormError(null);
 
     if (typed === null) return setErrors({ rate: "Enter the rate on the bill, e.g. 420." });
@@ -78,18 +70,33 @@ export function AddBillDialog({ inward, onOpenChange }: { inward: Inward; onOpen
   };
 
   return (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg" initialFocus={() => document.getElementById("bill-rate")}>
-        <DialogHeader>
-          <DialogTitle>Add bill · {inwardNumber(inward.number)}</DialogTitle>
-          <DialogDescription>
-            {formatQty(inward.quantity, inward.fabric.unit)} of {inward.fabric.name}, received{" "}
-            {formatDate(inward.inwardDate)}. Cutting done since then is re-costed at this rate.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-4">
-          {formError ? <FormAlert>{formError}</FormAlert> : null}
-          <div className="grid gap-4 sm:grid-cols-2">
+    <FormDialog
+      size="md"
+      title={`Add bill · ${inwardNumber(inward.number)}`}
+      description={`${formatQty(inward.quantity, inward.fabric.unit)} of ${inward.fabric.name}, received ${formatDate(inward.inwardDate)}. Cutting done since then is re-costed at this rate.`}
+      onOpenChange={onOpenChange}
+      onSubmit={() => void submit()}
+      initialFocus={() => document.getElementById("bill-rate")}
+      summary={amount === null ? "Enter the rate on the bill" : `Bill amount ${formatMoney(amount)}`}
+      actions={
+        <>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={addBill.isPending}>
+            {addBill.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
+            Save bill
+          </Button>
+        </>
+      }
+    >
+      {formError ? (
+        <div>
+          <FormAlert>{formError}</FormAlert>
+        </div>
+      ) : null}
+      <FormSection step={1} title="Rate" hint={`For ${formatQty(inward.quantity, inward.fabric.unit)} received.`}>
+          <div className="grid grid-cols-2 gap-4">
             <Field id="bill-rate" label="Rate on the bill" error={errors.rate}>
               <InputGroup>
                 <InputGroupAddon>
@@ -117,6 +124,10 @@ export function AddBillDialog({ inward, onOpenChange }: { inward: Inward; onOpen
                 {amount === null ? "—" : formatMoney(amount)}
               </output>
             </div>
+          </div>
+      </FormSection>
+      <FormSection step={2} title="Supplier and bill no." optional>
+          <div className="grid gap-4 sm:grid-cols-2">
             <Field id="bill-supplier" label="Supplier" description="Optional" error={errors.supplier}>
               <SuggestInput
                 {...fieldProps("bill-supplier", errors.supplier)}
@@ -136,17 +147,7 @@ export function AddBillDialog({ inward, onOpenChange }: { inward: Inward; onOpen
               />
             </Field>
           </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={addBill.isPending}>
-              {addBill.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-              Save bill
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+      </FormSection>
+    </FormDialog>
   );
 }

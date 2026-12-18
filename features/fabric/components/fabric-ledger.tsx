@@ -6,8 +6,6 @@ import {
   ArchiveRestore,
   ArrowUpRight,
   ChevronRight,
-  Eye,
-  EyeOff,
   History,
   Layers,
   Package,
@@ -19,6 +17,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { DataTable, useDataTableState, type DataColumn } from "@/components/data-table/data-table";
+import { DeletedView } from "@/components/data-table/deleted-view";
 import { EmptyState } from "@/components/states";
 import { StatCard, StatCardSkeleton } from "@/components/stat-card";
 import { StatusChip, type StatusTone } from "@/components/status-chip";
@@ -26,10 +25,12 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { RowMenuItems } from "@/components/row-menu";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { useSeason, useSeasonAsOf } from "@/features/seasons/season-context";
+import { WastageRegister } from "@/features/wastage/wastage-register";
 
 import { useFabric, useFabricList, useFabricOptions, useMovements } from "../hooks/use-fabric";
 import {
@@ -232,7 +233,7 @@ function LedgerStats({
   /** The ledger failed to load: the table shows the error and its retry; no figures to show. */
   failed: boolean;
 }) {
-  const grid = cn("grid grid-cols-2 gap-3 transition-opacity lg:grid-cols-4", refreshing && "opacity-60");
+  const grid = cn("stat-grid transition-opacity", refreshing && "opacity-60");
   const stock = useFabricList({ page: 1, pageSize: 1, ...useSeasonAsOf() }).data?.summary;
   if (failed && !data) return null;
 
@@ -362,9 +363,9 @@ function BroughtForward({ start, onPick }: { start: string; onPick: (fabricId: s
         <span className="rounded-full bg-info-soft px-1.5 text-xs text-info tabular-nums">{fabrics.length}</span>
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="flex h-[min(36rem,calc(100dvh-2rem))] flex-col gap-4 sm:max-w-lg">
+        <DialogContent className="h-[min(36rem,calc(100dvh-2rem))] sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle className="text-lg font-semibold">Brought forward{from}</DialogTitle>
+            <DialogTitle>Brought forward{from}</DialogTitle>
             <DialogDescription>
               Fabric in store when this season started. Pick one to open its ledger.
             </DialogDescription>
@@ -431,7 +432,7 @@ function StatsSkeleton({ label, heading = false }: { label: string; heading?: bo
   return (
     <div aria-label={label} aria-busy className="grid gap-3">
       {heading ? <Skeleton className="h-5 w-56" /> : null}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="stat-grid">
         {Array.from({ length: 4 }, (_, index) => (
           <StatCardSkeleton key={index} />
         ))}
@@ -440,13 +441,21 @@ function StatsSkeleton({ label, heading = false }: { label: string; heading?: bo
   );
 }
 
+const VIEWS = [
+  { value: "stock" as const, label: "Stock movements" },
+  { value: "wastage" as const, label: "Wastage" },
+];
+
 export function FabricLedger() {
   const fabrics = useFabricOptions();
   const seasonStart = useSeason()?.range?.from;
   // `fabric` (the picked fabric's id) is the page's own URL key; links point here with it.
-  const table = useDataTableState(COLUMNS, ["fabric", "deleted"]);
-  const showDeleted = table.filters.deleted === "1";
+  const table = useDataTableState(COLUMNS, ["fabric", "deleted", "view"]);
+  const wastage = table.filters.view === "wastage";
   const { fabric: fabricId, ...columnParams } = table.params;
+
+  // Which ledger is shown is the page's own key, not a filter of the movements.
+  delete columnParams.view;
   const params = fabricId ? { ...columnParams, fabricId } : columnParams;
   const detail = useFabric(fabricId);
   // A stale or hand-edited link: the id is malformed (400) or no longer exists (404).
@@ -465,10 +474,19 @@ export function FabricLedger() {
   return (
     <FabricPage
       title="Stock & Ledger"
-      description="Every stock movement with its running balance. Deleted and edited purchases are left out; Show deleted brings them back."
+      description="Every stock movement with its running balance. Deleted and edited purchases are left out; With deleted brings them back."
     >
       <div className="grid gap-4">
-        {notFound ? (
+        <SegmentedControl
+          aria-label="Ledger"
+          className="justify-self-start"
+          value={wastage ? "wastage" : "stock"}
+          options={VIEWS}
+          onValueChange={(next) => table.setFilters({ view: next === "wastage" ? "wastage" : "" })}
+        />
+        {wastage ? (
+          <WastageRegister />
+        ) : notFound ? (
           <div className="rounded-lg border bg-card">
             <EmptyState
               icon={ScrollText}
@@ -493,7 +511,7 @@ export function FabricLedger() {
           />
         )}
 
-        {notFound ? null : (
+        {notFound || wastage ? null : (
           <DataTable
             id="fabric-ledger"
             columns={columns}
@@ -514,6 +532,8 @@ export function FabricLedger() {
               description: "Purchases, reversals and adjustments appear here with a running balance.",
             }}
             toolbarStart={
+              <>
+              <DeletedView state={table} />
               <FabricCombobox
                 aria-label="Fabric"
                 placeholder="All fabrics"
@@ -523,6 +543,7 @@ export function FabricLedger() {
                 clearable
                 className="w-full sm:w-64"
               />
+              </>
             }
             extraFilters={
               fabricId
@@ -542,14 +563,6 @@ export function FabricLedger() {
                 {fabricId || !seasonStart || table.filters.dateFrom ? null : (
                   <BroughtForward start={seasonStart} onPick={(next) => table.setFilters({ fabric: next })} />
                 )}
-                <Button
-                variant={showDeleted ? "secondary" : "outline"}
-                aria-pressed={showDeleted}
-                onClick={() => table.setFilters({ deleted: showDeleted ? "" : "1" })}
-              >
-                {showDeleted ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
-                  {showDeleted ? "Hide deleted" : "Show deleted"}
-                </Button>
               </>
             }
             rowHref={(movement) =>

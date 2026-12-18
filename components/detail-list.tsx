@@ -98,7 +98,12 @@ export function DetailField({
  * scan than a long label/value list when the page body is wide.
  */
 export function InfoCards({ children }: { children: React.ReactNode }) {
-  return <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{children}</div>;
+  // Columns follow the card the grid sits in, not the screen: a page with a side panel has less room.
+  return (
+    <div className="@container">
+      <div className="grid gap-3 @md:grid-cols-2 @2xl:grid-cols-3 @5xl:grid-cols-4">{children}</div>
+    </div>
+  );
 }
 
 export function InfoCard({
@@ -120,7 +125,7 @@ export function InfoCard({
     <div
       className={cn(
         "flex min-w-0 items-start gap-3 rounded-lg border bg-surface-subtle/50 p-3.5",
-        wide && "sm:col-span-full",
+        wide && "col-span-full",
       )}
     >
       <span className="flex size-8 shrink-0 items-center justify-center rounded-md border bg-card text-muted-foreground shadow-xs">

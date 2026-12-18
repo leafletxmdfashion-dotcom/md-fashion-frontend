@@ -10,17 +10,10 @@ import { z } from "zod";
 import { BlockedDialog } from "@/components/corrections/blocked-dialog";
 import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
+import { FormDialog, FormSection } from "@/components/form/form-dialog";
 import { SuggestInput } from "@/components/form/suggest-input";
 import { Button } from "@/components/ui/button";
 import { DateField } from "@/components/ui/date-field";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { Switch } from "@/components/ui/switch";
@@ -143,18 +136,31 @@ export function EditInwardDialog({
 
   return (
     <>
-      <Dialog open onOpenChange={(open) => !isSubmitting && onOpenChange(open)}>
-        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>Edit purchase {inwardNumber(inward.number)}</DialogTitle>
-            <DialogDescription>
-              Changing the fabric, date, quantity or rate saves a corrected version under the same number; stock and
-              costs move by the difference.
-            </DialogDescription>
-          </DialogHeader>
+      <FormDialog
+        title={`Edit purchase ${inwardNumber(inward.number)}`}
+        description="Changing the fabric, date, quantity or rate saves a corrected version under the same number; stock and costs move by the difference."
+        onOpenChange={(open) => !isSubmitting && onOpenChange(open)}
+        onSubmit={() => void onSubmit()}
+        summary={form.formState.isDirty ? "Unsaved changes" : "No changes yet"}
+        actions={
+          <>
+            <Button type="button" variant="outline" disabled={isSubmitting} onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={isSubmitting}>
+              {isSubmitting ? <Loader2 className="animate-spin" aria-hidden /> : null}
+              Save changes
+            </Button>
+          </>
+        }
+      >
+        {errors.root?.server ? (
+          <div>
+            <FormAlert>{errors.root.server.message}</FormAlert>
+          </div>
+        ) : null}
 
-          <form onSubmit={onSubmit} noValidate className="grid gap-4">
-            {errors.root?.server ? <FormAlert>{errors.root.server.message}</FormAlert> : null}
+        <FormSection step={1} title="Fabric">
 
             <Field
               id="edit-inward-fabric"
@@ -177,8 +183,10 @@ export function EditInwardDialog({
                 )}
               />
             </Field>
+        </FormSection>
 
-            <div className={priced ? "grid gap-4 sm:grid-cols-4" : "grid gap-4 sm:grid-cols-2"}>
+        <FormSection step={2} title={showPrice ? "Quantity and price" : "Quantity"}>
+            <div className={priced ? "grid grid-cols-2 gap-4 sm:grid-cols-4" : "grid grid-cols-2 gap-4"}>
               <Field id="edit-inward-date" label="Date" error={errors.inwardDate?.message}>
                 <Controller
                   control={form.control}
@@ -266,7 +274,9 @@ export function EditInwardDialog({
                 </label>
               </div>
             ) : null}
+        </FormSection>
 
+        <FormSection step={3} title="Supplier and bill" optional>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field id="edit-inward-supplier" label="Supplier" error={errors.supplier?.message} description="Optional">
                 <Controller
@@ -297,6 +307,7 @@ export function EditInwardDialog({
                 />
               </Field>
             </div>
+        </FormSection>
 
             <Field id="edit-inward-notes" label="Notes" error={errors.notes?.message}>
               <Textarea
@@ -305,19 +316,7 @@ export function EditInwardDialog({
                 {...form.register("notes")}
               />
             </Field>
-
-            <DialogFooter>
-              <Button type="button" variant="outline" disabled={isSubmitting} onClick={() => onOpenChange(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={isSubmitting}>
-                {isSubmitting ? <Loader2 className="animate-spin" aria-hidden /> : null}
-                Save changes
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      </FormDialog>
       <BlockedDialog error={blocked} onClose={() => setBlocked(null)} />
     </>
   );

@@ -160,7 +160,7 @@ test("purchase register pages, resizes, searches and keeps filters in the URL", 
           body: JSON.stringify(body),
         })
       ).json()) as { data: { fabric: { id: string } } };
-    const today = new Date().toISOString().slice(0, 10);
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kathmandu" }).format(new Date());
     for (let index = 1; index <= 30; index += 1) {
       await post("/api/v1/fabrics/inwards", {
         fabricName: "Paging Rib",

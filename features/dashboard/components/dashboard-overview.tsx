@@ -38,6 +38,7 @@ import { InwardFormDialog } from "@/features/fabric/components/inward-form-dialo
 import { formatDate, formatQty, todayISO } from "@/features/fabric/lib/format";
 import { moneyText } from "@/features/production/lib/format";
 import { useSeason } from "@/features/seasons/season-context";
+import { NeedsSeason } from "@/features/seasons/season-gate";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { cn } from "@/lib/utils";
 
@@ -854,21 +855,24 @@ function QuickActions({ onPurchase }: { onPurchase: () => void }) {
       : null,
   ].filter((item) => item !== null);
 
+  // Every quick action adds work: with no season open, each asks for one first.
   return (
-    <nav aria-label="Quick actions" className="flex flex-wrap gap-2">
-      {links.map(({ label, icon: Icon, href }) => (
-        <Button key={label} variant="outline" size="sm" render={<Link href={href} />} nativeButton={false}>
-          <Icon aria-hidden />
-          {label}
-        </Button>
-      ))}
-      {hasPermission(user, "fabric.inward") ? (
-        <Button size="sm" onClick={onPurchase}>
-          <PackagePlus aria-hidden />
-          Add purchase
-        </Button>
-      ) : null}
-    </nav>
+    <NeedsSeason>
+      <nav aria-label="Quick actions" className="flex flex-wrap gap-2">
+        {links.map(({ label, icon: Icon, href }) => (
+          <Button key={label} variant="outline" size="sm" render={<Link href={href} />} nativeButton={false}>
+            <Icon aria-hidden />
+            {label}
+          </Button>
+        ))}
+        {hasPermission(user, "fabric.inward") ? (
+          <Button size="sm" onClick={onPurchase}>
+            <PackagePlus aria-hidden />
+            Add purchase
+          </Button>
+        ) : null}
+      </nav>
+    </NeedsSeason>
   );
 }
 

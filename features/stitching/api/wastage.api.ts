@@ -3,6 +3,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { useFlowMutation } from "@/features/packing/packing.api";
+import type { RecordedSource, WastageSourceRef } from "@/features/wastage/wastage-sources";
 import { api, unwrap, type ApiSuccess } from "@/lib/api-client";
 
 import { stitchingKeys } from "./stitching.api";
@@ -33,6 +34,8 @@ export interface WastageEntry {
   createdBy: string;
   createdAt: string;
   reversal: { at: string; by: string | null; reason: string | null } | null;
+  /** The offcut or fabric the items were made from; null when none was recorded. */
+  source: RecordedSource | null;
 }
 
 export interface WastageEntryDetail extends WastageEntry {
@@ -45,6 +48,9 @@ export interface WastagePage {
   /** Pieces made by the posted entries shown, and how many different items. */
   pieces: number;
   items: number;
+  /** Of those: pieces the teams still hold, and entries whose rate is still to be set. */
+  withTeam: number;
+  ratePending: number;
 }
 
 /** One form: several items, each in sizes; every item becomes its own lot, issued to one team. */
@@ -54,6 +60,8 @@ export interface WastageInput {
   teamId?: string;
   karigarId?: string;
   notes: string | null;
+  /** What the items were made from. Optional: a reference for tracing, never a quantity. */
+  source?: WastageSourceRef;
   items: {
     article: { id: string } | { name: string; code: null };
     rate: number | null;
@@ -87,17 +95,21 @@ export const wastageApi = {
       .entry;
   },
 
-  async create(input: WastageInput): Promise<WastageEntryDetail[]> {
-    return (await unwrap(api.post<ApiSuccess<{ entries: WastageEntryDetail[] }>>("/wastage/entries", input, POSTING)))
-      .entries;
-  },
-
-  async reverse({ id, reason }: { id: string; reason: string }): Promise<WastageEntryDetail> {
+  /** One submission, one key: a retry after a lost reply returns the same entries. */
+  async create({ idempotencyKey, ...input }: WastageInput & { idempotencyKey: string }): Promise<WastageEntryDetail[]> {
     return (
       await unwrap(
-        api.post<ApiSuccess<{ entry: WastageEntryDetail }>>(`/wastage/entries/${id}/reverse`, { reason }, POSTING),
+        api.post<ApiSuccess<{ entries: WastageEntryDetail[] }>>("/wastage/entries", input, {
+          ...POSTING,
+          headers: { "Idempotency-Key": idempotencyKey },
+        }),
       )
-    ).entry;
+    ).entries;
+  },
+
+  /** Refused with the receipts built on it; the dialog previews those first. Reason optional. */
+  async remove({ id, reason }: { id: string; reason: string | null }): Promise<void> {
+    await api.delete(`/wastage/entries/${id}`, { ...POSTING, data: { reason } });
   },
 };
 
@@ -118,4 +130,4 @@ export const useWastageEntry = (id: string | null) =>
 /** Refreshes stitching, packing, godown and production views after posting. */
 export const useMakeFromWastage = () => useFlowMutation(wastageApi.create);
 
-export const useReverseWastage = () => useFlowMutation(wastageApi.reverse);
+export const useRemoveWastage = () => useFlowMutation(wastageApi.remove);

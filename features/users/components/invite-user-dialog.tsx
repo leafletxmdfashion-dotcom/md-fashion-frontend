@@ -105,7 +105,7 @@ export function InviteUserDialog() {
         <Plus aria-hidden />
         Add login
       </DialogTrigger>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{created ? "Login created" : "Add login"}</DialogTitle>
           <DialogDescription>
@@ -143,6 +143,9 @@ export function InviteUserDialog() {
               <p className="text-[13px] text-muted-foreground">Loading roles…</p>
             )}
             <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+                Cancel
+              </Button>
               <Button type="submit" disabled={isSubmitting}>
                 {isSubmitting ? <Loader2 className="animate-spin" aria-hidden /> : null}
                 Create login

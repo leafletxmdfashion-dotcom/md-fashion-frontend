@@ -7,6 +7,8 @@ import { useEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 
+import { BlockedDialog } from "@/components/corrections/blocked-dialog";
+import { DeleteDialog } from "@/components/corrections/delete-dialog";
 import { FormAlert } from "@/components/form/form-alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,13 +29,14 @@ import {
   useArticleOptions,
   useCreateLot,
   useDeleteBatch,
+  useDeleteCutting,
   useFinalizeBatch,
   useIssueBatch,
   useLots,
   useSaveBatch,
 } from "../hooks/use-production";
 import { calculateBatch, parseScaled, type Issue } from "../lib/cutting-calc";
-import { cutNumber, microKgText, type QtyUnit } from "../lib/format";
+import { cutNumber, kgText, microKgText, type QtyUnit } from "../lib/format";
 import {
   calcInputsOf,
   draftPayloadOf,
@@ -49,7 +52,7 @@ import {
   type StepId,
 } from "../lib/form-model";
 import type { Article, Batch, LotListItem } from "../types/production.types";
-import { Figure } from "./form-parts";
+import { ButtonLink, Figure } from "./form-parts";
 import { StepDetails } from "./step-details";
 import { StepMarker } from "./step-marker";
 import { SummaryAside, type Blocker } from "./step-review";
@@ -103,8 +106,13 @@ export function CuttingForm({ mode, defaultValues }: { mode: FormMode; defaultVa
   const [attempted, setAttempted] = useState(false);
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<"finalize" | "delete" | null>(null);
+  const [confirm, setConfirm] = useState<"finalize" | "delete" | "correct" | "remove" | null>(null);
+  const [blocked, setBlocked] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState<Intent | "delete" | null>(null);
+  // Saved, and the page is on its way to the record: the store figure refreshing behind the form
+  // (already lower by what this cutting took) must not be checked against the same Thaan again.
+  const [settled, setSettled] = useState(false);
+  const locked = busy !== null || settled;
   const topRef = useRef<HTMLDivElement>(null);
 
   const createLot = useCreateLot();
@@ -112,6 +120,7 @@ export function CuttingForm({ mode, defaultValues }: { mode: FormMode; defaultVa
   const issue = useIssueBatch();
   const finalize = useFinalizeBatch();
   const deleteBatch = useDeleteBatch();
+  const deleteCutting = useDeleteCutting();
   const articles = useArticleOptions();
   const fabrics = useFabricOptions();
   const openLots = useLots({ status: "DRAFT,ACTIVE", page: 1, pageSize: 100 });
@@ -121,6 +130,8 @@ export function CuttingForm({ mode, defaultValues }: { mode: FormMode; defaultVa
 
   const values = form.getValues();
   const batch = mode.kind === "edit" ? mode.batch : null;
+  // A finalized cutting open in the form is being corrected: saving replaces its posting.
+  const correcting = batch?.status === "FINALIZED";
   const fabricId = batch ? batch.lot.fabric.id : values.fabricId;
   const selectedFabric = fabrics.data?.find((option) => option.id === fabricId);
   // Cutting counts in the fabric's own unit: kg, or metres for fabric bought by the metre.
@@ -137,15 +148,20 @@ export function CuttingForm({ mode, defaultValues }: { mode: FormMode; defaultVa
     issue: hasPermission(user, "cutting.issue"),
     finalize: hasPermission(user, "cutting.finalize"),
     defaults: hasPermission(user, "production.manage"),
+    // Edit & delete, or Fix own entries (the server checks whose entry it is).
+    remove: hasPermission(user, "cutting.reverse") || hasPermission(user, "corrections.self"),
   };
 
-  const storeKg = selectedFabric ? (parseScaled(String(selectedFabric.balance), 6) ?? 0n) : null;
+  // Correcting: what this cutting used comes back to the store before it is issued again.
+  const ownKg = correcting
+    ? (parseScaled(batch.posted?.consumedKg ?? "0", 6) ?? 0n) + (parseScaled(batch.posted?.wastageKg ?? "0", 6) ?? 0n)
+    : 0n;
+  const storeKg = selectedFabric ? (parseScaled(String(selectedFabric.balance), 6) ?? 0n) + ownKg : null;
   const allRolls = values.rolls;
 
-  const toIssueKg = allRolls.reduce(
-    (sum, roll) => (roll.status === "DRAFT" ? sum + (parseScaled(roll.issuedKg, 6) ?? 0n) : sum),
-    0n,
-  );
+  const toIssueKg = settled
+    ? 0n
+    : allRolls.reduce((sum, roll) => (roll.status === "DRAFT" ? sum + (parseScaled(roll.issuedKg, 6) ?? 0n) : sum), 0n);
 
   const pendingRolls = allRolls.filter((roll) => roll.status === "DRAFT" && roll.issuedKg.trim()).length;
 
@@ -295,6 +311,16 @@ export function CuttingForm({ mode, defaultValues }: { mode: FormMode; defaultVa
 
       queryClient.setQueryData(productionKeys.batch(saved.id), saved);
       form.reset(form.getValues());
+      setSettled(true);
+
+      if (correcting) {
+        toast.success(`${cutNumber(saved.number)} corrected: ${saved.posted?.acceptedPieces ?? 0} pieces cut.`);
+        // The corrected cutting may be a new record under the same number.
+        router.replace(`/cutting/${saved.id}`);
+
+        return;
+      }
+
       toast.success(
         intent === "finalize"
           ? `${cutNumber(saved.number)} finalized: ${saved.posted?.acceptedPieces ?? 0} pieces cut.`
@@ -305,7 +331,9 @@ export function CuttingForm({ mode, defaultValues }: { mode: FormMode; defaultVa
 
       if (!batch) router.replace(`/cutting/${saved.id}`);
     } catch (error) {
-      fail(error instanceof ApiError ? error : null, toFormPath);
+      // Stitching holds more than the change leaves: name the issues to deal with first.
+      if (error instanceof ApiError && error.code === "BLOCKED") setBlocked(error);
+      else fail(error instanceof ApiError ? error : null, toFormPath);
     } finally {
       setBusy(null);
       setConfirm(null);
@@ -357,13 +385,29 @@ export function CuttingForm({ mode, defaultValues }: { mode: FormMode; defaultVa
 
   const stepProps = { form, calc, errorAt, unit };
 
-  const buttons = (vertical: boolean) => (
+  const buttons = (vertical: boolean) =>
+    correcting ? (
+      <>
+        <Button
+          type="button"
+          className={vertical ? "w-full" : undefined}
+          disabled={locked}
+          onClick={() => (check(finalizeIssues) ? setConfirm("correct") : undefined)}
+        >
+          {busy === "save" ? <Loader2 className="animate-spin" aria-hidden /> : <Save aria-hidden />}
+          Save changes
+        </Button>
+        <ButtonLink href={`/cutting/${batch.id}`} variant="outline" className={vertical ? "w-full" : undefined}>
+          Cancel
+        </ButtonLink>
+      </>
+    ) : (
     <>
       {can.finalize ? (
         <Button
           type="button"
           className={vertical ? "w-full" : undefined}
-          disabled={busy !== null}
+          disabled={locked}
           onClick={() => (check(finalizeIssues) ? setConfirm("finalize") : undefined)}
         >
           {busy === "finalize" ? <Loader2 className="animate-spin" aria-hidden /> : <Scissors aria-hidden />}
@@ -375,14 +419,14 @@ export function CuttingForm({ mode, defaultValues }: { mode: FormMode; defaultVa
           type="button"
           variant="outline"
           className={vertical ? "w-full" : undefined}
-          disabled={busy !== null}
+          disabled={locked}
           onClick={() => (check(issueIssues) ? void run("issue") : undefined)}
         >
           {busy === "issue" ? <Loader2 className="animate-spin" aria-hidden /> : <PackageMinus aria-hidden />}
           Issue fabric
         </Button>
       ) : null}
-      <Button type="button" variant="outline" className={vertical ? "w-full" : undefined} disabled={busy !== null} onClick={save}>
+      <Button type="button" variant="outline" className={vertical ? "w-full" : undefined} disabled={locked} onClick={save}>
         {busy === "save" ? <Loader2 className="animate-spin" aria-hidden /> : <Save aria-hidden />}
         Save draft
       </Button>
@@ -391,11 +435,23 @@ export function CuttingForm({ mode, defaultValues }: { mode: FormMode; defaultVa
           type="button"
           variant="ghost"
           className={vertical ? "w-full" : undefined}
-          disabled={busy !== null}
+          disabled={locked}
           onClick={() => setConfirm("delete")}
         >
           <Trash2 aria-hidden />
           Delete draft
+        </Button>
+      ) : null}
+      {batch?.status === "ISSUED" && can.remove ? (
+        <Button
+          type="button"
+          variant="ghost"
+          className={vertical ? "w-full" : undefined}
+          disabled={locked}
+          onClick={() => setConfirm("remove")}
+        >
+          <Trash2 aria-hidden />
+          Delete cutting
         </Button>
       ) : null}
     </>
@@ -475,8 +531,8 @@ export function CuttingForm({ mode, defaultValues }: { mode: FormMode; defaultVa
             <DialogTitle>Finalize cutting?</DialogTitle>
             <DialogDescription>
               Issues any Thaan still in the store, posts consumption and wastage, makes the cut pieces available for
-              stitching, books fabric cost and the cutting master&apos;s earning, and locks the cutting. Later corrections
-              need a reversal.
+              stitching, and books fabric cost and the cutting master&apos;s earning. It can still be edited or deleted
+              afterwards.
             </DialogDescription>
           </DialogHeader>
           <dl className="grid grid-cols-2 gap-3 rounded-lg border bg-muted/40 p-3 sm:grid-cols-3">
@@ -502,13 +558,78 @@ export function CuttingForm({ mode, defaultValues }: { mode: FormMode; defaultVa
             <Button type="button" variant="outline" onClick={() => setConfirm(null)}>
               Keep editing
             </Button>
-            <Button type="button" disabled={busy !== null} onClick={() => void run("finalize")}>
+            <Button type="button" disabled={locked} onClick={() => void run("finalize")}>
               {busy === "finalize" ? <Loader2 className="animate-spin" aria-hidden /> : null}
               Finalize
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Impact review: what the cutting posted, and what it will post instead. */}
+      <Dialog open={confirm === "correct"} onOpenChange={(open) => (open ? null : setConfirm(null))}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Save changes to {batch ? cutNumber(batch.number) : "this cutting"}?</DialogTitle>
+            <DialogDescription>
+              Its fabric, cost and cutting pay are taken back and posted again from these figures, on the same cutting
+              number. Pieces already in stitching stay there. The earlier version stays in the history.
+            </DialogDescription>
+          </DialogHeader>
+          <table className="w-full text-[13px]">
+            <thead className="text-xs text-muted-foreground">
+              <tr>
+                <th className="py-1 text-left font-medium">&nbsp;</th>
+                <th className="py-1 text-right font-medium">Now</th>
+                <th className="py-1 text-right font-medium">After saving</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y border-y tabular-nums">
+              {[
+                ["Issued", kgText(batch?.posted?.issuedKg, unit), microKgText(calc.totals.issuedKg, unit)],
+                ["Consumed", kgText(batch?.posted?.consumedKg, unit), microKgText(calc.totals.consumedKg, unit)],
+                ["Wastage", kgText(batch?.posted?.wastageKg, unit), microKgText(calc.totals.wastageKg, unit)],
+                ["Pala", String(batch?.posted?.pala ?? "—"), String(calc.totals.confirmedPala)],
+                ["Pieces", String(batch?.posted?.acceptedPieces ?? "—"), String(calc.totals.acceptedPieces)],
+              ].map(([label, now, after]) => (
+                <tr key={label}>
+                  <th className="py-1.5 text-left font-normal text-muted-foreground">{label}</th>
+                  <td className="py-1.5 text-right">{now}</td>
+                  <td className={`py-1.5 text-right font-medium ${now === after ? "" : "text-warning"}`}>{after}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setConfirm(null)}>
+              Keep editing
+            </Button>
+            <Button type="button" disabled={locked} onClick={() => void run("save")}>
+              {busy === "save" ? <Loader2 className="animate-spin" aria-hidden /> : null}
+              Save changes
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <BlockedDialog error={blocked} onClose={() => setBlocked(null)} />
+
+      {/* Fabric already issued: deleting sends it back to the store (previewed by the server). */}
+      {confirm === "remove" && batch ? (
+        <DeleteDialog
+          kind="cutting-batch"
+          id={batch.id}
+          title={`Delete cutting ${cutNumber(batch.number)}?`}
+          confirmLabel="Delete cutting"
+          onOpenChange={(open) => (open ? undefined : setConfirm(null))}
+          onDelete={async (reason, season) => {
+            await deleteCutting.mutateAsync({ id: batch.id, reason, ...season });
+            form.reset(form.getValues());
+            toast.success(`${cutNumber(batch.number)} deleted. Its fabric is back in the store.`);
+            router.replace("/cutting");
+          }}
+        />
+      ) : null}
 
       <Dialog open={confirm === "delete"} onOpenChange={(open) => (open ? null : setConfirm(null))}>
         <DialogContent className="sm:max-w-md">
@@ -520,7 +641,7 @@ export function CuttingForm({ mode, defaultValues }: { mode: FormMode; defaultVa
             <Button type="button" variant="outline" onClick={() => setConfirm(null)}>
               Keep draft
             </Button>
-            <Button type="button" variant="destructive" disabled={busy !== null} onClick={() => void onDelete()}>
+            <Button type="button" variant="destructive" disabled={locked} onClick={() => void onDelete()}>
               {busy === "delete" ? <Loader2 className="animate-spin" aria-hidden /> : null}
               Delete draft
             </Button>

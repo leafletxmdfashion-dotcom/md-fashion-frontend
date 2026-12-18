@@ -1,23 +1,28 @@
 "use client";
 
-import { Calculator, Layers, Plus, Scissors, Shirt, Timer } from "lucide-react";
+import { Calculator, Layers, Pencil, Plus, Recycle, Scissors, Shirt, Timer } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useState } from "react";
 
 import { DataTable, useDataTableState, type DataColumn } from "@/components/data-table/data-table";
-import { StatCard, StatCardSkeleton } from "@/components/stat-card";
+import { StatCard, StatCardSkeleton, StatGrid } from "@/components/stat-card";
 import { StatusChip } from "@/components/status-chip";
 import { RowMenuItems } from "@/components/row-menu";
+import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate } from "@/features/fabric/lib/format";
 import { CarriedChip } from "@/features/seasons/carried-chip";
+import { NeedsSeason } from "@/features/seasons/season-gate";
 
 import { useBatches, useLots } from "../hooks/use-production";
 import { BATCH_STATUS, bothUnits, cutNumber, kgText } from "../lib/format";
 import type { BatchListItem, BatchStatus } from "../types/production.types";
 import { ButtonLink } from "./form-parts";
 import { ProductionPage } from "./production-pages";
+import { WastageCuttingDialog } from "./wastage-cutting-dialog";
 
 // SAFETY: the label map is a total Record over the union, so its keys are exactly the union members.
 const BATCH_STATUS_OPTIONS = (Object.keys(BATCH_STATUS) as BatchStatus[]).map((value) => ({
@@ -137,15 +142,45 @@ const BATCH_COLUMNS: DataColumn<BatchListItem>[] = [
   },
 ];
 
+// The questions people open this page with, one tap each. Deleted cuttings are a list of their own.
+const CUTTING_VIEWS = [
+  { value: "current", label: "Current", status: "" },
+  { value: "open", label: "Open", status: "DRAFT,ISSUED" },
+  { value: "finalized", label: "Finalized", status: "FINALIZED" },
+  { value: "deleted", label: "Deleted", status: "" },
+];
+
 export function NewCuttingButton() {
   const { data: user } = useCurrentUser();
 
   return hasPermission(user, "production.manage") ? (
-    <ButtonLink href="/cutting/new">
-      <Plus aria-hidden />
-      New cutting
-    </ButtonLink>
+    <NeedsSeason>
+      <ButtonLink href="/cutting/new">
+        <Plus aria-hidden />
+        New cutting
+      </ButtonLink>
+    </NeedsSeason>
   ) : null;
+}
+
+/** Pieces cut from leftover fabric: a lot of its own, no fabric taken from the store. */
+function CutFromWastageButton() {
+  const { data: user } = useCurrentUser();
+  const [open, setOpen] = useState(false);
+
+  if (!hasPermission(user, "production.manage") || !hasPermission(user, "cutting.finalize")) return null;
+
+  return (
+    <>
+      <NeedsSeason>
+        <Button type="button" variant="outline" onClick={() => setOpen(true)}>
+          <Recycle aria-hidden />
+          Cut from wastage
+        </Button>
+      </NeedsSeason>
+      {open ? <WastageCuttingDialog onOpenChange={setOpen} /> : null}
+    </>
+  );
 }
 
 function Stats() {
@@ -156,18 +191,18 @@ function Stats() {
 
   if (!summary) {
     return (
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-hidden>
+      <StatGrid aria-hidden>
         {Array.from({ length: 4 }, (_, index) => (
           <StatCardSkeleton key={index} />
         ))}
-      </div>
+      </StatGrid>
     );
   }
 
   const holding = `${summary.inCuttingKg}${summary.inCuttingM}`.replace(/[0.]/g, "") !== "";
 
   return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <StatGrid>
       <StatCard
         label="Open cutting"
         icon={Scissors}
@@ -177,6 +212,7 @@ function Stats() {
       />
       <StatCard
         label="Pieces cut this month"
+        icon={Shirt}
         value={summary.piecesThisMonth.toLocaleString("en-IN")}
         context="From finalized cutting"
         href="/cutting?status=FINALIZED"
@@ -195,7 +231,7 @@ function Stats() {
         tone={holding ? "warning" : "default"}
         href="/cutting?status=ISSUED"
       />
-    </div>
+    </StatGrid>
   );
 }
 
@@ -205,18 +241,58 @@ export function CuttingHome() {
   const { data: user } = useCurrentUser();
   const canCost = hasPermission(user, "costing.view");
   const table = useDataTableState(BATCH_COLUMNS);
-  const list = useBatches({ ...table.params, page: table.page, pageSize: table.pageSize });
+  // /cutting?deleted=true: the Deleted view. The working list leaves deleted cuttings out.
+  const pathname = usePathname();
+  const search = useSearchParams();
+  const deleted = search.get("deleted") === "true";
+  const canEdit =
+    hasPermission(user, "production.manage") &&
+    (hasPermission(user, "cutting.reverse") || hasPermission(user, "corrections.self"));
+  const list = useBatches({
+    ...table.params,
+    page: table.page,
+    pageSize: table.pageSize,
+    deleted: deleted ? "true" : undefined,
+  });
+  const status = table.filters.status ?? "";
+  const view = deleted ? "deleted" : (CUTTING_VIEWS.find((item) => item.status && item.status === status)?.value ?? "current");
+  const showView = (value: string) => {
+    const next = new URLSearchParams(search);
+    const picked = CUTTING_VIEWS.find((item) => item.value === value);
+
+    if (value === "deleted") next.set("deleted", "true");
+    else next.delete("deleted");
+
+    if (picked?.status) next.set("status", picked.status);
+    else next.delete("status");
+
+    next.delete("page");
+    router.replace(`${pathname}?${next.toString()}`);
+  };
   const data = list.data;
 
   return (
     <ProductionPage
       title="Cutting"
       description="Every cutting with its lot, from draft to finalized pieces."
-      actions={<NewCuttingButton />}
+      actions={
+        <>
+          <CutFromWastageButton />
+          <NewCuttingButton />
+        </>
+      }
     >
-      <div className="grid gap-5">
+      <div className="grid gap-4">
         <Stats />
         <DataTable
+          toolbarStart={
+            <SegmentedControl
+              aria-label="Which cuttings to show"
+              value={view}
+              onValueChange={showView}
+              options={CUTTING_VIEWS}
+            />
+          }
           id="cutting-batches"
           exportPath="/cutting-batches/export"
           columns={BATCH_COLUMNS}
@@ -230,7 +306,7 @@ export function CuttingHome() {
           onRetry={() => void list.refetch()}
           searchLabel="Search cutting"
           searchPlaceholder="Search cutting no., lot, item or master…"
-          isEmpty={data !== undefined && data.total === 0 && !table.isFiltered}
+          isEmpty={data !== undefined && data.total === 0 && !table.isFiltered && !deleted}
           empty={{
             icon: Scissors,
             title: "No cutting yet",
@@ -242,6 +318,14 @@ export function CuttingHome() {
             <RowMenuItems
               items={[
                 { group: "open", label: `Open cutting ${cutNumber(batch.number)}`, href: `/cutting/${batch.id}` },
+                {
+                  group: "open",
+                  label: `Edit ${cutNumber(batch.number)}`,
+                  icon: Pencil,
+                  // An open cutting is its own form; a finalized one opens in edit mode.
+                  href: batch.status === "FINALIZED" ? `/cutting/${batch.id}?edit=1` : `/cutting/${batch.id}`,
+                  hidden: !canEdit || deleted,
+                },
                 {
                   group: "goto",
                   label: `Pieces of ${batch.lot.lotNumber} in stitching`,

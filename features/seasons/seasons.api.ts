@@ -45,6 +45,8 @@ export interface StartInput {
   name: string;
   startDate: string;
   notes: string | null;
+  /** The people reviewed and kept for this season. Left out: everyone active carries on. */
+  rosterIds?: string[];
 }
 
 export interface SeasonFigures {
@@ -268,7 +270,9 @@ export interface SeasonSummary {
   }[];
 }
 
-const KEY = ["seasons"] as const;
+/** The season list (useSeasons): every other season query sits under it. */
+export const SEASONS_KEY = ["seasons"] as const;
+const KEY = SEASONS_KEY;
 
 export const useSeasons = (enabled = true) =>
   useQuery({

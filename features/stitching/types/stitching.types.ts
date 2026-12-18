@@ -93,8 +93,11 @@ export interface IssueListItem {
 export interface IssuePage {
   issues: IssueListItem[];
   total: number;
-  /** ratePending: posted issues whose rate is still to be set (whatever the filters). */
-  summary: { wip: number; open: number; ratePending: number };
+  /**
+   * Of the live issues in the list shown: pieces handed out, pieces back, what the teams still hold
+   * and in how many issues. ratePending: posted issues with no rate yet (whatever the filters).
+   */
+  summary: { issued: number; received: number; wip: number; open: number; ratePending: number };
 }
 
 export interface Reversal {
@@ -131,6 +134,8 @@ export interface Receipt {
     rejectReason: string | null;
   }[];
   allocations: { karigarId: string; amount: string }[] | null;
+  /** Who this receipt pays: the issue's roster (on or off) and anyone added for it. */
+  participants: ReceiptParticipant[];
   createdBy: string;
   createdAt: string;
   reversal: Reversal | null;
@@ -149,8 +154,12 @@ export interface IssueDetail {
   splitMethod: "EQUAL" | "PERCENT";
   notes: string | null;
   lot: { id: string; lotNumber: string; articleName: string; status: string };
+  /** Set when the lot was made from wastage: the issue is then edited and removed as that entry. */
+  wastage: { id: string; code: string } | null;
   team: { id: string | null; name: string };
   karigarId: string | null;
+  /** TEAM: a saved team. SOLO: one karigar. AD_HOC: workers chosen for this work only. */
+  assigneeKind: "TEAM" | "SOLO" | "AD_HOC";
   members: { karigarId: string; name: string; sharePercent: number | null }[];
   lines: IssueLine[];
   receipts: Receipt[];
@@ -171,6 +180,8 @@ export interface IssueInput {
   teams: {
     teamId?: string;
     karigarId?: string;
+    /** Workers chosen for this work only: no team is saved. */
+    karigarIds?: string[];
     lines: { colour?: string; sizeLabel: string; quantity: number }[];
   }[];
 }
@@ -191,7 +202,18 @@ export interface ReceiptInput {
   receiptDate: string;
   notes: string | null;
   lines: { issueLineId: string; good: number; rework: number; reject: number; rejectReason: string | null }[];
-  split?: { method: SplitMethod; members: { karigarId: string; percent?: number | null; amount?: number | null }[] };
+  splitMethod: SplitMethod;
+  /** Every roster member, on or off, plus anyone added for this receipt. */
+  participants: { karigarId: string; included: boolean; percent?: number | null; amount?: number | null }[];
+}
+
+export interface ReceiptParticipant {
+  karigarId: string;
+  name: string;
+  source: "ISSUE" | "ADDED";
+  included: boolean;
+  percent: number | null;
+  amount: string | null;
 }
 
 export interface ReworkItem {

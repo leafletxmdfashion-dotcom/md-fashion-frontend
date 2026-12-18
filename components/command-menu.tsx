@@ -28,6 +28,7 @@ import { hasPermission } from "@/features/auth/lib/permissions";
 import { InwardFormDialog } from "@/features/fabric/components/inward-form-dialog";
 import { useFabricOptions } from "@/features/fabric/hooks/use-fabric";
 import { formatQty } from "@/features/fabric/lib/format";
+import { useSeasonAction } from "@/features/seasons/season-gate";
 import { cn } from "@/lib/utils";
 import type { NavGroup } from "@/types/navigation";
 
@@ -68,6 +69,7 @@ export function CommandMenu({ groups }: { groups: NavGroup[] }) {
   const router = useRouter();
   const { setOpenMobile } = useSidebar();
   const { data: user } = useCurrentUser();
+  const seasonAction = useSeasonAction();
   const { resolvedTheme, setTheme } = useTheme();
   const { mutate: logout } = useLogout();
   const { calendar, choose: chooseCalendar } = useChooseCalendar();
@@ -103,7 +105,8 @@ export function CommandMenu({ groups }: { groups: NavGroup[] }) {
         hint: "Purchase / Inward",
         icon: PackagePlus,
         keywords: "inward buy new fabric record create",
-        run: () => setDialog({ kind: "purchase", key: Date.now() }),
+        // With no season open, asks for one first.
+        run: () => seasonAction(() => setDialog({ kind: "purchase", key: Date.now() })),
       });
     }
     const dark = resolvedTheme === "dark";
@@ -171,7 +174,7 @@ export function CommandMenu({ groups }: { groups: NavGroup[] }) {
       { id: "logout", group: "Account", label: "Log out", icon: LogOut, keywords: "sign out", run: () => logout() },
     );
     return list;
-  }, [groups, fabrics.data, user, resolvedTheme, setTheme, router, setOpenMobile, logout, calendar, chooseCalendar]);
+  }, [groups, fabrics.data, user, resolvedTheme, setTheme, router, setOpenMobile, logout, calendar, chooseCalendar, seasonAction]);
 
   const q = query.trim().toLowerCase();
   const results = useMemo(() => {

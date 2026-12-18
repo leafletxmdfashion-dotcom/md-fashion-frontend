@@ -4,6 +4,7 @@ import { Check, ChevronDown, Search, User, Users } from "lucide-react";
 import Link from "next/link";
 import { useId, useMemo, useRef, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { selectTriggerClassName } from "@/components/ui/select";
@@ -13,8 +14,22 @@ import { cn } from "@/lib/utils";
 
 import type { Team } from "../types/stitching.types";
 
-/** Who work goes to: "team:<id>" (a team) or "karigar:<id>" (one person on their own); "" = nobody yet. */
-export type Assignee = "" | `team:${string}` | `karigar:${string}`;
+/**
+ * Who work goes to: "team:<id>" (a saved team), "karigar:<id>" (one person on their own) or
+ * "group:<id>,<id>" (workers chosen for this work only, ids sorted); "" = nobody yet.
+ */
+export type Assignee = "" | `team:${string}` | `karigar:${string}` | `group:${string}`;
+
+/** The people picked one by one (not through a saved team). */
+export const pickedIds = (value: Assignee): string[] =>
+  value.startsWith("karigar:")
+    ? [value.slice("karigar:".length)]
+    : value.startsWith("group:")
+      ? value.slice("group:".length).split(",")
+      : [];
+
+const fromIds = (ids: string[]): Assignee =>
+  ids.length === 0 ? "" : ids.length === 1 ? `karigar:${ids[0]!}` : `group:${[...ids].sort().join(",")}`;
 
 type Tab = "team" | "person";
 
@@ -53,6 +68,7 @@ export function AssigneePicker({
   teams,
   people,
   taken = [],
+  multiple = false,
   invalid,
   loading,
   teamsHref,
@@ -66,6 +82,8 @@ export function AssigneePicker({
   /** Active people, in the order to show them. */
   people: KarigarOption[];
   taken?: readonly Assignee[];
+  /** Several people may be ticked: they share this one piece of work, without making a team. */
+  multiple?: boolean;
   invalid?: boolean;
   loading?: boolean;
   /** Where to make a team when there is none. */
@@ -77,7 +95,7 @@ export function AssigneePicker({
   const listId = useId();
   const searchRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<Tab>(value.startsWith("karigar:") ? "person" : "team");
+  const [tab, setTab] = useState<Tab>(value && !value.startsWith("team:") ? "person" : "team");
   const [search, setSearch] = useState("");
   const [active, setActive] = useState(0);
 
@@ -86,17 +104,38 @@ export function AssigneePicker({
 
     return {
       team: teams.map(teamOption).filter(free),
-      person: people.map(personOption).filter(free),
+      // Ticking several: a person may also be in another assignment, so nobody is left out.
+      person: people.map(personOption).filter((option) => multiple || free(option)),
     };
-  }, [teams, people, taken, value]);
+  }, [teams, people, taken, value, multiple]);
+  const picked = pickedIds(value);
+  const isChosen = (option: Option) =>
+    option.value === value || (multiple && picked.includes(option.value.slice("karigar:".length)));
 
   const needle = search.trim().toLowerCase();
   const shown = needle ? options[tab].filter((option) => option.haystack.includes(needle)) : options[tab];
-  const selected = [...options.team, ...options.person].find((option) => option.value === value);
+  const selected: Pick<Option, "value" | "name"> | undefined = value.startsWith("group:")
+    ? {
+        value,
+        name: people
+          .filter((person) => picked.includes(person.id))
+          .map((person) => person.name)
+          .join(", "),
+      }
+    : [...options.team, ...options.person].find((option) => option.value === value);
   const cursor = Math.min(active, Math.max(shown.length - 1, 0));
   const plural = personLabel === "Person" ? "People" : `${personLabel}s`;
 
   const choose = (next: Assignee) => {
+    if (multiple && next.startsWith("karigar:")) {
+      // Tick or untick; the list stays open for the next person.
+      const id = next.slice("karigar:".length);
+
+      onChange(fromIds(picked.includes(id) ? picked.filter((other) => other !== id) : [...picked, id]));
+
+      return;
+    }
+
     onChange(next);
     setOpen(false);
     setSearch("");
@@ -140,14 +179,19 @@ export function AssigneePicker({
       >
         <span className="flex min-w-0 items-center gap-2">
           {selected ? (
-            selected.value.startsWith("team:") ? (
+            !selected.value.startsWith("karigar:") ? (
               <Users className="size-4 shrink-0 text-muted-foreground" aria-hidden />
             ) : (
               <User className="size-4 shrink-0 text-muted-foreground" aria-hidden />
             )
           ) : null}
           <span className="truncate">
-            {selected?.name ?? (loading ? "Loading…" : `Choose a team or ${personLabel.toLowerCase()}`)}
+            {selected?.name ??
+              (loading
+                ? "Loading…"
+                : multiple
+                  ? "Choose a saved team or workers"
+                  : `Choose a team or ${personLabel.toLowerCase()}`)}
           </span>
         </span>
         <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -159,9 +203,15 @@ export function AssigneePicker({
             fill
             value={tab}
             onValueChange={switchTab}
+            // Short labels, no icons: two equal halves must fit a narrow popover on a phone.
             options={[
-              { value: "team", label: `Teams (${options.team.length})`, icon: Users },
-              { value: "person", label: `${plural} (${options.person.length})`, icon: User },
+              { value: "team", label: `Teams (${options.team.length})` },
+              {
+                value: "person",
+                label: multiple
+                  ? `Workers (${picked.length > 0 ? `${picked.length} chosen` : options.person.length})`
+                  : `${plural} (${options.person.length})`,
+              },
             ]}
           />
         </div>
@@ -198,6 +248,7 @@ export function AssigneePicker({
           id={listId}
           role="listbox"
           aria-label={tab === "team" ? "Teams" : plural}
+          aria-multiselectable={multiple && tab === "person" ? true : undefined}
           className="max-h-72 overflow-y-auto p-1"
         >
           {shown.length === 0 ? (
@@ -222,7 +273,7 @@ export function AssigneePicker({
                 key={option.value}
                 id={`${listId}-${index}`}
                 role="option"
-                aria-selected={option.value === value}
+                aria-selected={isChosen(option)}
                 className={cn(
                   "flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-[13px]",
                   index === cursor && "bg-accent",
@@ -232,7 +283,7 @@ export function AssigneePicker({
                 onClick={() => choose(option.value)}
               >
                 <Check
-                  className={cn("mt-0.5 size-4 shrink-0", option.value === value ? "opacity-100" : "opacity-0")}
+                  className={cn("mt-0.5 size-4 shrink-0", isChosen(option) ? "opacity-100" : "opacity-0")}
                   aria-hidden
                 />
                 <span className="grid min-w-0">
@@ -243,6 +294,19 @@ export function AssigneePicker({
             ))
           )}
         </ul>
+        {multiple && tab === "person" ? (
+          // Ticking keeps the list open, so it needs a way to say "that is everyone".
+          <div className="flex items-center justify-between gap-3 border-t bg-surface-subtle px-3 py-2">
+            <p className="text-xs text-muted-foreground" aria-live="polite">
+              {picked.length === 0
+                ? "Tick everyone who does this work"
+                : `${picked.length} ${picked.length === 1 ? "worker" : "workers"} chosen`}
+            </p>
+            <Button type="button" size="sm" onClick={() => setOpen(false)}>
+              Done
+            </Button>
+          </div>
+        ) : null}
       </PopoverContent>
     </Popover>
   );

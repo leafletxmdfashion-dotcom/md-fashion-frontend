@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Loader2, Plus, UserRound, Wallet } from "lucide-react";
+import { Archive, ArchiveRestore, Loader2, Plus, UserRound, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { Controller, useForm, useWatch, type UseFormReturn } from "react-hook-form";
@@ -41,14 +41,24 @@ import {
   loginValuesSchema,
   type LoginValues,
 } from "@/features/users/components/login-fields";
+import { useSeason } from "@/features/seasons/season-context";
 import { useRoleCatalog, useUsers } from "@/features/users/hooks/use-users";
 import type { CreatedLogin } from "@/features/users/types/user.types";
 import { useUrlFilters } from "@/hooks/use-url-filters";
+import { ApiError } from "@/lib/api-client";
 import { applyServerError } from "@/lib/form-errors";
 
-import { useKarigars, useSaveKarigar } from "../hooks/use-production";
+import { productionApi } from "../api/production.api";
+import { useKarigars, useSaveKarigar, useSetKarigarActive, useSetSeasonMembership } from "../hooks/use-production";
 import { CATEGORY_LABEL, karigarCode, moneyText, PAY_MODE_LABEL, PAY_UNIT } from "../lib/format";
-import { KARIGAR_CATEGORIES, type Karigar, type KarigarCategory, type PayMode } from "../types/production.types";
+import {
+  KARIGAR_CATEGORIES,
+  type DuplicateCandidate,
+  type Karigar,
+  type KarigarCategory,
+  type PayMode,
+  type SeasonStatus,
+} from "../types/production.types";
 import { ProductionPage } from "./production-pages";
 
 // SAFETY: the label map is a total Record over the union, so its keys are exactly the union members.
@@ -123,8 +133,117 @@ function SectionHeading({ id, children }: { id: string; children: React.ReactNod
   );
 }
 
+const SEASON_STATUS_LABEL: Record<SeasonStatus, string> = {
+  ACTIVE: "Active",
+  ARCHIVED: "Archived",
+  NOT_ENROLLED: "Not enrolled",
+};
+
+const MATCH_LABEL: Record<DuplicateCandidate["match"], string> = {
+  EXACT_NAME: "Same name",
+  EXACT_PHONE: "Same phone",
+  SIMILAR: "Similar name",
+};
+
+/** A person's place on the season being shown; before any season, simply active or not. */
+function rosterState(person: { seasonStatus: SeasonStatus | null; active: boolean }) {
+  return {
+    on: person.seasonStatus ? person.seasonStatus === "ACTIVE" : person.active,
+    label: person.seasonStatus ? SEASON_STATUS_LABEL[person.seasonStatus] : person.active ? "Active" : "Inactive",
+  };
+}
+
+/** Archives or restores a person: in a season when there is one, otherwise by their active flag. */
+function useRosterChange() {
+  const setMembership = useSetSeasonMembership();
+  const setActive = useSetKarigarActive();
+
+  return async (
+    person: { id: string; name: string },
+    status: "ACTIVE" | "ARCHIVED",
+    season: { id: string; name: string } | null,
+    reason?: string,
+  ): Promise<boolean> => {
+    try {
+      if (season) await setMembership.mutateAsync({ id: person.id, seasonId: season.id, status, reason });
+      else await setActive.mutateAsync({ id: person.id, active: status === "ACTIVE" });
+
+      const where = season ? ` ${status === "ACTIVE" ? "to" : "for"} ${season.name}` : "";
+
+      toast.success(`${person.name} ${status === "ACTIVE" ? "restored" : "archived"}${where}.`);
+
+      return true;
+    } catch (error) {
+      toast.error(error instanceof ApiError ? error.message : "Could not change the status.");
+
+      return false;
+    }
+  };
+}
+
+/** People already on file who may be the one being added: use one of them, or say this is someone else. */
+function DuplicateMatches({
+  matches,
+  busy,
+  onUse,
+  onBack,
+  onDistinct,
+}: {
+  matches: DuplicateCandidate[];
+  busy: boolean;
+  onUse: (match: DuplicateCandidate) => void;
+  onBack: () => void;
+  onDistinct: () => void;
+}) {
+  return (
+    <div className="grid gap-4">
+      <p className="text-sm text-muted-foreground">
+        Someone like this is already on file. Use that person so their worker number, login and ledger stay together.
+      </p>
+      <ul className="grid gap-2">
+        {matches.map((match) => {
+          const state = rosterState(match);
+
+          return (
+            <li key={match.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border p-3">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">
+                  {match.name} <span className="font-normal text-muted-foreground">{match.code}</span>
+                </p>
+                <p className="text-[13px] text-muted-foreground">
+                  {CATEGORY_LABEL[match.category]}
+                  {match.phone ? ` · ${match.phone}` : ""}
+                </p>
+              </div>
+              <StatusChip tone={match.match === "SIMILAR" ? "neutral" : "warning"}>{MATCH_LABEL[match.match]}</StatusChip>
+              <StatusChip tone={state.on ? "success" : "neutral"}>{state.label}</StatusChip>
+              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => onUse(match)}>
+                {state.on ? "Use this person" : "Restore"}
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onBack}>
+          Back
+        </Button>
+        <Button type="button" disabled={busy} onClick={onDistinct}>
+          {busy ? <Loader2 className="animate-spin" aria-hidden /> : null}
+          Add as a different person
+        </Button>
+      </DialogFooter>
+    </div>
+  );
+}
+
 function KarigarDialog({ karigar, onOpenChange }: { karigar?: Karigar; onOpenChange: (open: boolean) => void }) {
   const save = useSaveKarigar();
+  const changeRoster = useRosterChange();
+  const openSeason = useSeason()?.current ?? null;
+  // People who may be the one being added; shown before a new person is saved.
+  const [matches, setMatches] = useState<DuplicateCandidate[] | null>(null);
+
   const { data: user } = useCurrentUser();
   // Logins (new or linked) let the person sign in; only user managers may make or link them.
   const canLink = hasPermission(user, "users.manage");
@@ -176,14 +295,27 @@ function KarigarDialog({ karigar, onOpenChange }: { karigar?: Karigar; onOpenCha
     }
   };
 
-  const onSubmit = form.handleSubmit(async (values) => {
+  /** `distinct`: the user saw the matches and said this is someone else. */
+  const saveValues = async (values: Values, distinct: boolean) => {
     try {
+      if (!karigar && !distinct) {
+        // The server refuses an exact match anyway; a failed lookup just skips the early hint.
+        const found = await productionApi.duplicateCandidates(values.name, values.phone || null).catch(() => []);
+
+        if (found.length > 0) {
+          setMatches(found);
+
+          return;
+        }
+      }
+
       const { userId, login, loginChoice: choice, payRate, ...rest } = values;
       // Cutting masters are always on season pay; anyone moved off it starts per piece.
       const mode = seasonal ? "SEASONAL" : values.payMode === "SEASONAL" ? "PER_PIECE" : values.payMode;
       const saved = await save.mutateAsync({
         id: karigar?.id,
         ...rest,
+        ...(distinct ? { confirmDistinct: true } : {}),
         payMode: mode,
         ...(canSeeRate ? { payRate: mode === "SALARY" || mode === "SEASONAL" ? 0 : payRate } : {}),
         phone: values.phone || null,
@@ -205,19 +337,36 @@ function KarigarDialog({ karigar, onOpenChange }: { karigar?: Karigar; onOpenCha
     } catch (error) {
       applyServerError(error, form);
     }
-  });
+  };
+
+  const onSubmit = form.handleSubmit((values) => saveValues(values, false));
+
+  const pickExisting = async (match: DuplicateCandidate) => {
+    if (rosterState(match).on) toast.info(`${match.name} (${match.code}) is already on the list.`);
+    else if (!(await changeRoster(match, "ACTIVE", openSeason))) return;
+
+    onOpenChange(false);
+  };
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>
-            {handover ? `Login for ${handover.name}` : karigar ? `Edit ${karigar.name}` : "New staff or karigar"}
+            {handover
+              ? `Login for ${handover.name}`
+              : matches
+                ? "Is this the same person?"
+                : karigar
+                  ? `Edit ${karigar.name}`
+                  : "New staff or karigar"}
           </DialogTitle>
           <DialogDescription>
             {handover
               ? "Share these now. They are not shown again."
-              : "Everyone who is paid: karigars, packers and office staff. The pay mode decides what each job earns; a new rate applies to future jobs only."}
+              : matches
+                ? "Check before adding someone twice."
+                : "Everyone who is paid: karigars, packers and office staff. The pay mode decides what each job earns; a new rate applies to future jobs only."}
           </DialogDescription>
         </DialogHeader>
         {handover ? (
@@ -227,6 +376,17 @@ function KarigarDialog({ karigar, onOpenChange }: { karigar?: Karigar; onOpenCha
               <Button onClick={() => onOpenChange(false)}>Done</Button>
             </DialogFooter>
           </>
+        ) : matches ? (
+          <DuplicateMatches
+            matches={matches}
+            busy={isSubmitting}
+            onUse={(match) => void pickExisting(match)}
+            onBack={() => setMatches(null)}
+            onDistinct={() => {
+              setMatches(null);
+              void form.handleSubmit((values) => saveValues(values, true))();
+            }}
+          />
         ) : (
           <form onSubmit={onSubmit} noValidate className="grid gap-5">
             {errors.root?.server ? <FormAlert>{errors.root.server.message}</FormAlert> : null}
@@ -457,7 +617,88 @@ function KarigarDialog({ karigar, onOpenChange }: { karigar?: Karigar; onOpenCha
   );
 }
 
-function columns(showPay: boolean, showEarned: boolean): DataColumn<Karigar>[] {
+function PersonStatus({ person }: { person: Karigar }) {
+  const state = rosterState(person);
+
+  return <StatusChip tone={state.on ? "success" : "neutral"}>{state.label}</StatusChip>;
+}
+
+/** An ended season's staff list is corrected with a reason; its posted work and pay do not change. */
+function RosterReasonDialog({
+  person,
+  status,
+  seasonName,
+  onConfirm,
+  onOpenChange,
+}: {
+  person: Karigar;
+  status: "ACTIVE" | "ARCHIVED";
+  seasonName: string;
+  onConfirm: (reason: string) => Promise<boolean>;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+
+    if (!reason.trim()) {
+      setError("Say why the list is being corrected.");
+
+      return;
+    }
+
+    setBusy(true);
+
+    if (await onConfirm(reason.trim())) onOpenChange(false);
+    else setBusy(false);
+  };
+
+  return (
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>
+            {status === "ACTIVE" ? "Restore" : "Archive"} {person.name} in {seasonName}?
+          </DialogTitle>
+          <DialogDescription>
+            {seasonName} has ended. This corrects its staff list only: the work and pay recorded in it stay as they are.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-5">
+          <Field id="roster-reason" label="Reason" error={error}>
+            <Textarea
+              {...fieldProps("roster-reason", error)}
+              autoFocus
+              rows={2}
+              maxLength={300}
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+            />
+          </Field>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy}>
+              {busy ? <Loader2 className="animate-spin" aria-hidden /> : null}
+              {status === "ACTIVE" ? "Restore" : "Archive"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+const ROSTERS = [
+  { value: "active", label: "Active" },
+  { value: "archived", label: "Archived" },
+] as const;
+
+function columns(showPay: boolean): DataColumn<Karigar>[] {
   const all: (DataColumn<Karigar> | null)[] = [
     {
       id: "name",
@@ -513,7 +754,7 @@ function columns(showPay: boolean, showEarned: boolean): DataColumn<Karigar>[] {
         </span>
       ),
     },
-    showEarned
+    showPay
       ? {
           id: "earned",
           header: "Earned",
@@ -528,17 +769,8 @@ function columns(showPay: boolean, showEarned: boolean): DataColumn<Karigar>[] {
       id: "status",
       header: "Status",
       sortable: true,
-      filter: {
-        type: "enum",
-        options: [
-          { value: "active", label: "Active" },
-          { value: "inactive", label: "Inactive" },
-        ],
-      },
       skeleton: { width: "w-14" },
-      cell: (karigar) => (
-        <StatusChip tone={karigar.active ? "success" : "neutral"}>{karigar.active ? "Active" : "Inactive"}</StatusChip>
-      ),
+      cell: (karigar) => <PersonStatus person={karigar} />,
     },
   ];
 
@@ -546,9 +778,9 @@ function columns(showPay: boolean, showEarned: boolean): DataColumn<Karigar>[] {
 }
 
 // Pay rates and lifetime earnings are prices: shown with See prices & costs (costing.view) only.
-const WITH_PAY = columns(true, true);
+const WITH_PAY = columns(true);
 
-const WITHOUT_PAY = columns(false, false);
+const WITHOUT_PAY = columns(false);
 
 function PeopleTable() {
   const { data: user } = useCurrentUser();
@@ -557,11 +789,24 @@ function PeopleTable() {
   const canSeeLedger = hasPermission(user, "payments.view");
   const cols = canSeeCost ? WITH_PAY : WITHOUT_PAY;
   const table = useDataTableState(WITH_PAY);
+  // The roster is the shown season's: an ended season lists who worked in it.
+  const season = useSeason()?.season ?? null;
+  const { filters, setFilters } = useUrlFilters(["roster"]);
+  const roster = filters.roster === "archived" ? "archived" : "active";
+  const rosterParams = { roster, seasonId: season?.id };
   const list = useKarigars({
     ...table.params,
+    ...rosterParams,
     page: table.page,
     pageSize: table.pageSize,
   });
+  const changeRoster = useRosterChange();
+  const [correcting, setCorrecting] = useState<{ person: Karigar; status: "ACTIVE" | "ARCHIVED" } | null>(null);
+
+  const setRoster = (person: Karigar, status: "ACTIVE" | "ARCHIVED") => {
+    if (season?.status === "CLOSED") setCorrecting({ person, status });
+    else void changeRoster(person, status, season);
+  };
   const [dialog, setDialog] = useState<{
     karigar?: Karigar;
     key: number;
@@ -579,6 +824,18 @@ function PeopleTable() {
       <DataTable
         id="karigars"
         exportPath="/karigars/export"
+        exportParams={{ ...table.params, ...rosterParams }}
+        toolbarStart={
+          <div className="flex items-center gap-2">
+            <SegmentedControl
+              aria-label="Staff list"
+              value={roster}
+              onValueChange={(value) => setFilters({ roster: value === "archived" ? "archived" : "" })}
+              options={ROSTERS}
+            />
+            {season ? <span className="text-[13px] text-muted-foreground">{season.name}</span> : null}
+          </div>
+        }
         columns={cols}
         rows={list.data?.karigars}
         rowId={(karigar) => karigar.id}
@@ -590,7 +847,7 @@ function PeopleTable() {
         onRetry={() => void list.refetch()}
         searchLabel="Search staff and karigars"
         searchPlaceholder="Search name or phone…"
-        isEmpty={list.data !== undefined && list.data.total === 0 && !table.isFiltered}
+        isEmpty={list.data !== undefined && list.data.total === 0 && !table.isFiltered && roster === "active"}
         empty={{
           icon: UserRound,
           title: "No staff or karigars yet",
@@ -617,12 +874,36 @@ function PeopleTable() {
                       onSelect: () => setDialog({ karigar, key: Date.now() }),
                       hidden: !canManage,
                     },
+                    rosterState(karigar).on
+                      ? {
+                          group: "edit",
+                          label: season ? `Archive for ${season.name}` : "Archive",
+                          icon: Archive,
+                          onSelect: () => setRoster(karigar, "ARCHIVED"),
+                          hidden: !canManage,
+                        }
+                      : {
+                          group: "edit",
+                          label: season ? `Restore to ${season.name}` : "Restore",
+                          icon: ArchiveRestore,
+                          onSelect: () => setRoster(karigar, "ACTIVE"),
+                          hidden: !canManage,
+                        },
                   ]}
                 />
               )
             : undefined
         }
       />
+      {correcting && season ? (
+        <RosterReasonDialog
+          person={correcting.person}
+          status={correcting.status}
+          seasonName={season.name}
+          onConfirm={(reason) => changeRoster(correcting.person, correcting.status, season, reason)}
+          onOpenChange={(open) => (open ? null : setCorrecting(null))}
+        />
+      ) : null}
       {dialog ? (
         <KarigarDialog
           key={dialog.key}

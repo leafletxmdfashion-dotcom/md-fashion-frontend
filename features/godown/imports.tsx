@@ -1,25 +1,19 @@
 "use client";
 
-import { Eye, EyeOff, Loader2, PackagePlus, Plus, X } from "lucide-react";
+import { Loader2, PackagePlus, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { DataTable, useDataTableState, type DataColumn } from "@/components/data-table/data-table";
+import { DeletedView } from "@/components/data-table/deleted-view";
 import { RowMenuItems } from "@/components/row-menu";
 import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
+import { FormDialog, FormSection } from "@/components/form/form-dialog";
 import { SuggestInput } from "@/components/form/suggest-input";
 import { StatusChip } from "@/components/status-chip";
 import { DateField } from "@/components/ui/date-field";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
@@ -354,8 +348,7 @@ export function ImportDialog({
   const update = (next: ImportGroup) =>
     setGroups((current) => current.map((group) => (group.key === next.key ? next : group)));
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const submit = async () => {
     setFormError(null);
 
     const next: Record<string, string> = {};
@@ -445,18 +438,43 @@ export function ImportDialog({
   };
 
   return (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-4xl">
-        <DialogHeader>
-          <DialogTitle>{editing ? `Edit import ${editing.code}` : "Import items"}</DialogTitle>
-          <DialogDescription>
-            {editing
-              ? "Vendor, bill no. and notes change in place. A new date, item, size, quantity or rate saves a new version; the old one stays in the history."
-              : "Finished items bought from another vendor. They go straight into the godown with the factory's own stock and are dispatched the same way."}
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-5">
-          {formError ? <FormAlert>{formError}</FormAlert> : null}
+    <FormDialog
+      title={editing ? `Edit import ${editing.code}` : "Import items"}
+      description={
+        editing
+          ? "Vendor, bill no. and notes change in place. A new date, item, size, quantity or rate saves a new version; the old one stays in the history."
+          : "Finished items bought from another vendor. They go straight into the godown with the factory's own stock and are dispatched the same way."
+      }
+      size="2xl"
+      onOpenChange={onOpenChange}
+      onSubmit={() => void submit()}
+      summary={pieces > 0 ? (
+                <>
+                  <strong className="text-foreground tabular-nums">{pieces.toLocaleString("en-IN")} pcs</strong> ·{" "}
+                  {rupees(total)}
+                </>
+              ) : (
+          "Nothing entered yet"
+        )}
+      actions={
+        <>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={saving.isPending}>
+                {saving.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <PackagePlus aria-hidden />}
+                {editing ? "Save changes" : "Add to godown"}
+              </Button>
+        </>
+      }
+    >
+          {formError ? (
+            <div>
+              <FormAlert>{formError}</FormAlert>
+            </div>
+          ) : null}
+
+          <FormSection step={1} title="Vendor and bill">
 
           <div className="grid gap-4 sm:grid-cols-3">
             <Field id="import-vendor" label="Vendor" error={errors.vendor}>
@@ -488,8 +506,14 @@ export function ImportDialog({
             </Field>
           </div>
 
-          <fieldset className="grid gap-3">
-            <legend className="mb-1 text-sm font-semibold">Items bought</legend>
+          </FormSection>
+
+          <FormSection
+            step={2}
+            title="Items bought"
+            hint="Each item with its sizes, pieces and rate. An item already in the godown is added to, not duplicated."
+          >
+          <div className="grid gap-3">
             <ol className="grid gap-3">
               {groups.map((group, index) => (
                 <ImportItemCard
@@ -514,7 +538,8 @@ export function ImportDialog({
               Add another item
             </Button>
             {errors.lines ? <p className="text-xs text-destructive">{errors.lines}</p> : null}
-          </fieldset>
+          </div>
+          </FormSection>
 
           <Field id="import-notes" label="Notes" description="Optional">
             <Textarea
@@ -527,28 +552,7 @@ export function ImportDialog({
             />
           </Field>
 
-          <DialogFooter className="items-center sm:justify-between">
-            <p className="text-[13px] text-muted-foreground" aria-live="polite">
-              {pieces > 0 ? (
-                <>
-                  <strong className="text-foreground tabular-nums">{pieces.toLocaleString("en-IN")} pcs</strong> ·{" "}
-                  {rupees(total)}
-                </>
-              ) : null}
-            </p>
-            <div className="flex flex-col-reverse gap-2 sm:flex-row">
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={saving.isPending}>
-                {saving.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <PackagePlus aria-hidden />}
-                {editing ? "Save changes" : "Add to godown"}
-              </Button>
-            </div>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    </FormDialog>
   );
 }
 
@@ -638,7 +642,6 @@ export function ImportsTable({ canImport, onImport }: { canImport: boolean; onIm
   const showMoney = hasPermission(user, "costing.view");
   const columns = importColumns(showMoney);
   const table = useDataTableState(columns, ["deleted"]);
-  const showDeleted = table.filters.deleted === "1";
   const [fixing, setFixing] = useState<{ id: string; action: "edit" | "delete" } | null>(null);
   const season = useSeason();
   const imports = useImports({
@@ -672,16 +675,9 @@ export function ImportsTable({ canImport, onImport }: { canImport: boolean; onIm
             ? "Use Import items to add finished goods bought from other vendors."
             : "Finished goods bought from other vendors appear here.",
         }}
+        toolbarStart={<DeletedView state={table} />}
         toolbarEnd={
           <>
-            <Button
-              variant={showDeleted ? "secondary" : "outline"}
-              aria-pressed={showDeleted}
-              onClick={() => table.setFilters({ deleted: showDeleted ? "" : "1" })}
-            >
-              {showDeleted ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
-              {showDeleted ? "Hide deleted" : "Show deleted"}
-            </Button>
             {canImport ? (
               <Button variant="outline" onClick={onImport}>
                 <PackagePlus aria-hidden />

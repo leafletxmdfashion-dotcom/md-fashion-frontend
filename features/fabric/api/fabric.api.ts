@@ -85,8 +85,8 @@ export const fabricApi = {
     return (await unwrap(api.patch<ApiSuccess<{ inward: Inward }>>(`/fabrics/inwards/${id}`, input))).inward;
   },
 
-  async deleteInward({ id, reason }: { id: string; reason: string | null }): Promise<void> {
-    await api.delete(`/fabrics/inwards/${id}`, { data: { reason } });
+  async deleteInward({ id, reason, currentSeason }: { id: string; reason: string | null; currentSeason?: boolean }): Promise<void> {
+    await api.delete(`/fabrics/inwards/${id}`, { data: { reason, currentSeason } });
   },
 
   movements(filters: MovementFilters, signal?: AbortSignal): Promise<MovementPage> {

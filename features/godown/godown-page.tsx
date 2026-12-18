@@ -4,8 +4,6 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   ClipboardList,
-  Eye,
-  EyeOff,
   Loader2,
   Plus,
   Truck,
@@ -23,23 +21,17 @@ import { toast } from "sonner";
 
 import { factoryDay } from "@/lib/dates";
 import { DataTable, useDataTableState, type DataColumn } from "@/components/data-table/data-table";
+import { DeletedView } from "@/components/data-table/deleted-view";
 import { RowMenuItems } from "@/components/row-menu";
 import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
+import { FormDialog, FormSection } from "@/components/form/form-dialog";
 import { SuggestInput } from "@/components/form/suggest-input";
 import { Page } from "@/components/page-header";
-import { StatCard, StatCardSkeleton } from "@/components/stat-card";
+import { StatCard, StatCardSkeleton, StatGrid } from "@/components/stat-card";
 import { StatusChip } from "@/components/status-chip";
 import { DateField } from "@/components/ui/date-field";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -55,6 +47,7 @@ import { MergeItemsButton, MergeItemsDialog } from "@/features/production/compon
 import { moneyText } from "@/features/production/lib/format";
 import { useSeasonAsOf } from "@/features/seasons/season-context";
 import { pieces } from "@/features/stitching/lib/format";
+import { NeedsSeason } from "@/features/seasons/season-gate";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
@@ -158,8 +151,7 @@ export function DispatchDialog({
       })),
   );
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const submit = async () => {
     setFormError(null);
 
     const next: Record<string, string> = {};
@@ -217,18 +209,42 @@ export function DispatchDialog({
   };
 
   return (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{editing ? `Edit dispatch ${dispatchNumber(editing.number)}` : "Dispatch goods"}</DialogTitle>
-          <DialogDescription>
-            {editing
-              ? "Party, challan and notes change in place. A new date or pieces saves a new version; the old one stays in the history."
-              : "Finished goods leaving the godown, with the party and challan."}
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-5">
-          {formError ? <FormAlert>{formError}</FormAlert> : null}
+    <FormDialog
+      title={editing ? `Edit dispatch ${dispatchNumber(editing.number)}` : "Dispatch goods"}
+      description={
+        editing
+          ? "Party, challan and notes change in place. A new date or pieces saves a new version; the old one stays in the history."
+          : "Finished goods leaving the godown, with the party and challan."
+      }
+      onOpenChange={onOpenChange}
+      onSubmit={() => void submit()}
+      summary={
+        total > 0 ? (
+          <>
+            <strong className="text-foreground tabular-nums">{pieces(total)}</strong> to dispatch
+          </>
+        ) : (
+          "Nothing entered yet"
+        )
+      }
+      actions={
+        <>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={saving.isPending}>
+                {saving.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
+                {editing ? "Save changes" : "Dispatch"}
+              </Button>
+        </>
+      }
+    >
+          {formError ? (
+            <div>
+              <FormAlert>{formError}</FormAlert>
+            </div>
+          ) : null}
+          <FormSection step={1} title="Party and date">
           <div className="grid gap-4 sm:grid-cols-3">
             <Field id="dispatch-party" label="Party" error={errors.party}>
               <SuggestInput
@@ -257,7 +273,13 @@ export function DispatchDialog({
               />
             </Field>
           </div>
+          </FormSection>
 
+          <FormSection
+            step={2}
+            title="Items"
+            hint="Pieces of each item by size. Only what is in the godown can leave."
+          >
           {stock.isLoading ? (
             <Skeleton className="h-32" />
           ) : (
@@ -378,6 +400,7 @@ export function DispatchDialog({
             )}
             {errors.lines ? <p className="text-xs text-destructive">{errors.lines}</p> : null}
           </div>
+          </FormSection>
 
           <Field id="dispatch-notes" label="Notes" description="Optional">
             <Textarea
@@ -389,27 +412,7 @@ export function DispatchDialog({
             />
           </Field>
 
-          <DialogFooter className="items-center sm:justify-between">
-            <p className="text-[13px] text-muted-foreground" aria-live="polite">
-              {total > 0 ? (
-                <>
-                  <strong className="text-foreground tabular-nums">{pieces(total)}</strong> to dispatch
-                </>
-              ) : null}
-            </p>
-            <div className="flex flex-col-reverse gap-2 sm:flex-row">
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={saving.isPending}>
-                {saving.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-                {editing ? "Save changes" : "Dispatch"}
-              </Button>
-            </div>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    </FormDialog>
   );
 }
 
@@ -870,7 +873,6 @@ const DISPATCH_COLUMNS: DataColumn<DispatchRow>[] = [
 function DispatchTable({ onFix }: { onFix: (row: DispatchRow, action: "edit" | "delete") => void }) {
   const { data: user } = useCurrentUser();
   const table = useDataTableState(DISPATCH_COLUMNS, ["deleted"]);
-  const showDeleted = table.filters.deleted === "1";
   const dispatches = useDispatches({
     ...table.params,
     page: table.page,
@@ -895,16 +897,7 @@ function DispatchTable({ onFix }: { onFix: (row: DispatchRow, action: "edit" | "
         isEmpty={Object.keys(table.params).length === 0}
         empty={{ icon: Truck, title: "Nothing dispatched yet" }}
         exportPath="/godown/dispatches/export"
-        toolbarEnd={
-          <Button
-            variant={showDeleted ? "secondary" : "outline"}
-            aria-pressed={showDeleted}
-            onClick={() => table.setFilters({ deleted: showDeleted ? "" : "1" })}
-          >
-            {showDeleted ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
-            {showDeleted ? "Hide deleted" : "Show deleted"}
-          </Button>
-        }
+        toolbarStart={<DeletedView state={table} />}
         rowHref={(row) => `/godown/dispatches/${row.id}`}
         rowActions={(row) => {
           const editable = row.status === "POSTED" && canCorrect(user, "godown.manage", row);
@@ -951,32 +944,27 @@ export function GodownPage() {
           canManage || canMerge || canImport ? (
             <>
               {canMerge ? <MergeItemsButton /> : null}
-              {canImport ? (
-                <Button variant="outline" onClick={() => setImporting(Date.now())}>
-                  <PackagePlus aria-hidden />
-                  Import items
-                </Button>
-              ) : null}
-              {canManage ? (
-                <Button onClick={() => setDialog({ kind: "dispatch", articleId: "", key: Date.now() })}>
-                  <Truck aria-hidden />
-                  Dispatch
-                </Button>
-              ) : null}
+              <NeedsSeason>
+                {canImport ? (
+                  <Button variant="outline" onClick={() => setImporting(Date.now())}>
+                    <PackagePlus aria-hidden />
+                    Import items
+                  </Button>
+                ) : null}
+                {canManage ? (
+                  <Button onClick={() => setDialog({ kind: "dispatch", articleId: "", key: Date.now() })}>
+                    <Truck aria-hidden />
+                    Dispatch
+                  </Button>
+                ) : null}
+              </NeedsSeason>
             </>
           ) : null
         }
       >
-        <div className="grid gap-5">
+        <div className="grid gap-4">
           {asOf.asOf ? <p className="rounded-lg border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">Stock and movements are shown at season close. Current production queues and item details are available in the current season.</p> : null}
-          <div
-            className={cn(
-              "grid grid-cols-2 gap-3",
-              overview?.totals.value !== null && overview?.totals.value !== undefined
-                ? "lg:grid-cols-5"
-                : "lg:grid-cols-4",
-            )}
-          >
+          <StatGrid>
             {summary ? (
               <>
                 <StatCard
@@ -1022,7 +1010,7 @@ export function GodownPage() {
             ) : (
               Array.from({ length: 4 }, (_, index) => <StatCardSkeleton key={index} />)
             )}
-          </div>
+          </StatGrid>
           {canMerge ? <SimilarItems /> : null}
           <Tabs value={tab} onValueChange={(value) => setFilters({ tab: value === "stock" ? "" : String(value) })}>
             <TabsList>

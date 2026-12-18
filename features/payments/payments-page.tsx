@@ -23,19 +23,12 @@ import { DeleteDialog } from "@/components/corrections/delete-dialog";
 import { DataTable, useDataTableState, type DataColumn } from "@/components/data-table/data-table";
 import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
+import { FormDialog, FormSection } from "@/components/form/form-dialog";
 import { SuggestInput } from "@/components/form/suggest-input";
 import { Page } from "@/components/page-header";
 import { StatCard, StatCardSkeleton } from "@/components/stat-card";
 import { DateField } from "@/components/ui/date-field";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { RowMenuItems } from "@/components/row-menu";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
@@ -50,6 +43,7 @@ import { useKarigarOptions } from "@/features/production/hooks/use-production";
 import { CATEGORY_LABEL, karigarCode, moneyText } from "@/features/production/lib/format";
 import { useSeason, useSeasonAsOf } from "@/features/seasons/season-context";
 import type { KarigarCategory } from "@/features/production/types/production.types";
+import { useSeasonAction } from "@/features/seasons/season-gate";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
@@ -93,7 +87,7 @@ function RecordDialog({
   editing?: LedgerEntry;
   onOpenChange: (open: boolean) => void;
 }) {
-  const people = useKarigarOptions();
+  const people = useKarigarOptions(undefined, "PAYEE");
   const record = useRecordEntry();
   const update = useEditEntry();
   const saving = editing ? update : record;
@@ -137,8 +131,7 @@ function RecordDialog({
   ];
   const person = options.find((item) => item.id === karigarId);
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const submit = async () => {
     setFormError(null);
 
     const next: Record<string, string> = {};
@@ -180,16 +173,40 @@ function RecordDialog({
   };
 
   return (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle>{editing ? "Edit entry" : "Record money"}</DialogTitle>
-          <DialogDescription>
-            Payments, advances, expenses and credits update the person&apos;s balance at once.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-4">
-          {formError ? <FormAlert>{formError}</FormAlert> : null}
+    <FormDialog
+      size="md"
+      title={editing ? "Edit entry" : "Record money"}
+      description="Payments, advances, expenses and credits update the person's balance at once."
+      onOpenChange={onOpenChange}
+      onSubmit={() => void submit()}
+      summary={
+        after !== null && karigarId ? (
+          <>
+            Balance <BalanceText value={current} /> → <BalanceText value={after} /> ·{" "}
+            {after > 0 ? "we still owe them" : after < 0 ? "they will owe us" : "settled"}
+          </>
+        ) : (
+          "Choose the person and amount"
+        )
+      }
+      actions={
+        <>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={saving.isPending}>
+            {saving.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
+            {editing ? "Save changes" : `Record ${choice.startsWith("kind:") ? spec.label : spec.label.toLowerCase()}`}
+          </Button>
+        </>
+      }
+    >
+      {formError ? (
+        <div>
+          <FormAlert>{formError}</FormAlert>
+        </div>
+      ) : null}
+      <FormSection step={1} title="Who and what">
           <Field id="entry-person" label="Person" error={errors.karigarId}>
             <Select
               items={options.map((item) => ({
@@ -236,8 +253,9 @@ function RecordDialog({
               }}
             />
           </Field>
-
-          <div className="grid gap-4 sm:grid-cols-3">
+      </FormSection>
+      <FormSection step={2} title="Amount and date">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
             <Field id="entry-amount" label="Amount" error={errors.amount}>
               <InputGroup>
                 <InputGroupAddon>
@@ -285,6 +303,8 @@ function RecordDialog({
               </Field>
             ) : null}
           </div>
+      </FormSection>
+      <FormSection step={3} title="Details" optional>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field id="entry-category" label="For" description="Optional" error={errors.category}>
               <SuggestInput
@@ -308,30 +328,8 @@ function RecordDialog({
           <Field id="entry-note" label="Note" description="Optional" error={errors.note}>
             <Input id="entry-note" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
           </Field>
-
-          {after !== null && karigarId ? (
-            <div className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg border bg-muted/40 px-4 py-3 text-[13px]">
-              <span>
-                Balance <BalanceText value={current} /> → <BalanceText value={after} className="text-base" />
-              </span>
-              <span className={after > 0 ? "text-success" : after < 0 ? "text-destructive" : "text-muted-foreground"}>
-                {after > 0 ? "We still owe them" : after < 0 ? "They will owe us" : "Settled"}
-              </span>
-            </div>
-          ) : null}
-
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={saving.isPending}>
-              {saving.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-              {editing ? "Save changes" : `Record ${choice.startsWith("kind:") ? spec.label : spec.label.toLowerCase()}`}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+      </FormSection>
+    </FormDialog>
   );
 }
 
@@ -657,7 +655,10 @@ export function PaymentsPage() {
   const deleteEntry = useDeleteEntry();
   const fix = (entry: LedgerEntry, action: "edit" | "delete") => setFixing({ entry, action });
   const tab = filters.tab === "entries" ? "entries" : "balances";
-  const openRecord = (personId: string, type: ManualType) => setRecord({ personId, type, key: Date.now() });
+  const seasonAction = useSeasonAction();
+  // From the header, a person's page and the row menus alike: with no season open, it asks first.
+  const openRecord = (personId: string, type: ManualType) =>
+    seasonAction(() => setRecord({ personId, type, key: Date.now() }));
 
   return (
     <RequirePermission permission="payments.view" title="Payments">
