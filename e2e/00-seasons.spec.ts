@@ -104,7 +104,7 @@ test("seasons: start, end and start again; a past season opens read-only and lis
   await page.reload();
   await expect(page.getByText("No season is open.").first()).toBeVisible();
 
-  const none = await api(page, "/api/v1/fabrics/inwards", purchase(new Date().toISOString().slice(0, 10)));
+  const none = await api(page, "/api/v1/fabrics/inwards", purchase(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kathmandu" }).format(new Date())));
 
   expect(none.status).toBe(409);
   expect(none.body.error?.message).toBe("No season is open. Start the next season on the Seasons page first.");

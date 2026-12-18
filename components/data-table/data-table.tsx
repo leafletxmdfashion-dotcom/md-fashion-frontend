@@ -292,7 +292,9 @@ export function DataTable<T>({
 
   return (
     <div className="grid min-w-0 gap-3">
-      {/* Toolbar, above the table: search and filter/sort/columns on the left, page actions on the right. */}
+      {/* The views of the page (All · Open · Deleted, a team picker) lead, on a row of their own. */}
+      {toolbarStart ? <div className="flex min-w-0 flex-wrap items-center gap-2">{toolbarStart}</div> : null}
+      {/* Then search and filter/sort/columns on the left, export and page actions on the right. */}
       <div className="flex flex-wrap items-center gap-2">
         <SearchInput
           label={searchLabel}
@@ -464,7 +466,6 @@ export function DataTable<T>({
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-        {toolbarStart}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           {exportPath ? (
             <Button

@@ -6,17 +6,10 @@ import { toast } from "sonner";
 
 import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
+import { FormDialog, FormSection } from "@/components/form/form-dialog";
 import { SuggestInput } from "@/components/form/suggest-input";
 import { DateField } from "@/components/ui/date-field";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { Textarea } from "@/components/ui/textarea";
@@ -27,6 +20,7 @@ import { sizeSuggestions, useItemByName } from "@/features/godown/item-stock";
 import { ItemPicker } from "@/features/production/components/item-tools";
 import { useKarigarOptions } from "@/features/production/hooks/use-production";
 import { nameKey } from "@/features/production/lib/form-model";
+import { WastageSourcePicker, type PickedSource } from "@/features/wastage/wastage-sources";
 import { ApiError } from "@/lib/api-client";
 
 import { useMakeFromWastage } from "../api/wastage.api";
@@ -151,15 +145,31 @@ function ItemCard({
   };
 
   return (
-    <li className="rounded-xl border bg-card shadow-xs">
-      <div className="flex items-start gap-2.5 border-b p-3 sm:p-4">
-        <span
-          aria-hidden
-          className="mt-7 grid size-6 shrink-0 place-items-center rounded-full bg-muted text-xs font-semibold text-muted-foreground tabular-nums"
-        >
-          {number}
-        </span>
-        <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,7rem)] items-start gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,10rem)]">
+    <li className="overflow-hidden rounded-xl border bg-card">
+      <div className="flex items-center justify-between gap-3 border-b bg-surface-subtle py-1.5 pr-1.5 pl-3 sm:pl-4">
+        <p className="min-w-0 truncate text-[13px] font-semibold">
+          Item {number}
+          {group.item ? <span className="font-normal text-muted-foreground"> · {group.item}</span> : null}
+        </p>
+        <div className="flex shrink-0 items-center gap-1">
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {subtotal > 0 ? pieces(subtotal) : "No pieces yet"}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="text-muted-foreground hover:text-destructive"
+            aria-label={`Remove item ${number}`}
+            disabled={!canRemove}
+            onClick={onRemove}
+          >
+            <Trash2 aria-hidden />
+          </Button>
+        </div>
+      </div>
+      <div className="border-b p-3 sm:p-4">
+        <div className="grid min-w-0 items-start gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,10rem)]">
           <div className="grid min-w-0 content-start gap-1.5">
             <label htmlFor={`wastage-item-${group.key}`} className="text-[13px] font-medium text-foreground/90">
               Item
@@ -193,17 +203,6 @@ function ItemCard({
             </InputGroup>
           </Field>
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="mt-6 text-muted-foreground hover:text-destructive"
-          aria-label={`Remove item ${number}`}
-          disabled={!canRemove}
-          onClick={onRemove}
-        >
-          <Trash2 aria-hidden />
-        </Button>
       </div>
 
       <div className="grid gap-2 p-3 sm:p-4">
@@ -301,9 +300,6 @@ function ItemCard({
               ))}
             </div>
           ) : null}
-          <span className="ml-auto text-xs text-muted-foreground tabular-nums">
-            {subtotal > 0 ? pieces(subtotal) : "No pieces yet"}
-          </span>
         </div>
       </div>
     </li>
@@ -326,7 +322,7 @@ export function WastageDialog({
 }) {
   const { data: user } = useCurrentUser();
   const teams = useTeams({ activeOnly: true, kind: "JOGADI" });
-  const karigars = useKarigarOptions();
+  const karigars = useKarigarOptions(undefined, "STITCHING");
   const make = useMakeFromWastage();
   const [assignee, setAssignee] = useState<Assignee>("");
   const [operation, setOperation] = useState("Full stitching");
@@ -335,6 +331,9 @@ export function WastageDialog({
   const [groups, setGroups] = useState<ItemGroup[]>(() => [itemGroup()]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [source, setSource] = useState<PickedSource | null>(null);
+  // One submission, one key: a retry after a lost reply cannot post the items twice.
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
   const canManage = hasPermission(user, "production.manage");
   const people = [...(karigars.data ?? [])].sort(
     (a, b) =>
@@ -400,6 +399,8 @@ export function WastageDialog({
 
     try {
       const entries = await make.mutateAsync({
+        idempotencyKey,
+        ...(source ? { source: source.ref } : {}),
         entryDate,
         operation: operation.trim(),
         ...(assignee.startsWith("team:")
@@ -461,34 +462,83 @@ export function WastageDialog({
   };
 
   return (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>Make from wastage</DialogTitle>
-          <DialogDescription>
-            Choose each item stitched from leftover pieces and list its sizes. Every item becomes a lot of its own,
-            already with the team, and goes on to receiving, packing and the godown like any other.
-          </DialogDescription>
-        </DialogHeader>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submit();
-          }}
-          noValidate
-          className="grid gap-6"
-        >
-          {formError ? <FormAlert>{formError}</FormAlert> : null}
-
-          <section aria-labelledby="wastage-items-title" className="grid gap-3">
-            <div className="flex items-baseline justify-between gap-3">
-              <h3 id="wastage-items-title" className="text-sm font-semibold">
-                Items made
-              </h3>
-              <p className="text-xs text-muted-foreground tabular-nums">
-                {total > 0 ? `${pieces(total)} · ${items} ${items === 1 ? "item" : "items"}` : null}
-              </p>
+    <FormDialog
+      title="Make from wastage"
+      description="Items stitched from leftover pieces. Each item becomes a lot of its own, already issued to whoever stitches it."
+      onOpenChange={onOpenChange}
+      onSubmit={() => void submit()}
+      summary={
+        total > 0 ? (
+          <>
+            <strong className="text-foreground tabular-nums">{pieces(total)}</strong> of {items}{" "}
+            {items === 1 ? "item" : "items"} to make
+          </>
+        ) : (
+          "Nothing entered yet"
+        )
+      }
+      actions={
+        <>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={make.isPending}>
+            {make.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <Recycle aria-hidden />}
+            Make items
+          </Button>
+        </>
+      }
+    >
+          {formError ? (
+            <div>
+              <FormAlert>{formError}</FormAlert>
             </div>
+          ) : null}
+
+          <FormSection step={1} title="Who stitches it">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+              <Field id="wastage-team" label="Jogadi team or one karigar" error={errors.assignee}>
+                <AssigneePicker
+                  id="wastage-team"
+                  value={assignee}
+                  onChange={setAssignee}
+                  teams={teams.data ?? []}
+                  people={people}
+                  invalid={Boolean(errors.assignee)}
+                  loading={teams.isLoading || karigars.isLoading}
+                  teamsHref="/teams?kind=JOGADI"
+                  aria-label="Jogadi team or karigar"
+                />
+                {team || person ? (
+                  <p className="text-xs text-muted-foreground">
+                    {team ? team.members.map((member) => member.name).join(", ") : "Working alone"}
+                  </p>
+                ) : null}
+              </Field>
+              </div>
+              <Field id="wastage-work" label="Work" error={errors.operation}>
+                <SuggestInput
+                  {...fieldProps("wastage-work", errors.operation)}
+                  suggestions={WORK_SUGGESTIONS}
+                  value={operation}
+                  onChange={setOperation}
+                  placeholder="e.g. Full stitching"
+                  maxLength={60}
+                />
+              </Field>
+              <Field id="wastage-date" label="Date">
+                <DateField
+                  id="wastage-date"
+                  max={todayISO()}
+                  value={entryDate}
+                  onChange={(value) => setEntryDate(value)}
+                />
+              </Field>
+            </div>
+          </FormSection>
+
+          <FormSection step={2} title="Items made" hint="One card for each item: its sizes and how many pieces of each.">
             <ol className="grid gap-3">
               {groups.map((group, index) => (
                 <ItemCard
@@ -514,50 +564,17 @@ export function WastageDialog({
               Add another item
             </Button>
             {errors.lines ? <p className="text-xs text-destructive">{errors.lines}</p> : null}
-          </section>
+          </FormSection>
 
-          <section aria-labelledby="wastage-work-title" className="grid gap-4">
-            <h3 id="wastage-work-title" className="text-sm font-semibold">
-              Who stitches it
-            </h3>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field id="wastage-team" label="Jogadi team or one karigar" error={errors.assignee}>
-                <AssigneePicker
-                  id="wastage-team"
-                  value={assignee}
-                  onChange={setAssignee}
-                  teams={teams.data ?? []}
-                  people={people}
-                  invalid={Boolean(errors.assignee)}
-                  loading={teams.isLoading || karigars.isLoading}
-                  teamsHref="/teams?kind=JOGADI"
-                  aria-label="Jogadi team or karigar"
-                />
-                {team || person ? (
-                  <p className="text-xs text-muted-foreground">
-                    {team ? team.members.map((member) => member.name).join(", ") : "Working alone"}
-                  </p>
-                ) : null}
-              </Field>
-              <Field id="wastage-date" label="Date">
-                <DateField
-                  id="wastage-date"
-                  max={todayISO()}
-                  value={entryDate}
-                  onChange={(value) => setEntryDate(value)}
-                />
-              </Field>
-              <Field id="wastage-work" label="Work" error={errors.operation}>
-                <SuggestInput
-                  {...fieldProps("wastage-work", errors.operation)}
-                  suggestions={WORK_SUGGESTIONS}
-                  value={operation}
-                  onChange={setOperation}
-                  placeholder="e.g. Full stitching"
-                  maxLength={60}
-                />
-              </Field>
-            </div>
+          <FormSection
+            step={3}
+            title="Made from"
+            optional
+            hint="The leftover these were cut from. Kept for the record; nothing is weighed or costed."
+          >
+            <WastageSourcePicker id="wastage-source" value={source} onChange={setSource} />
+          </FormSection>
+
             <Field id="wastage-notes" label="Notes" description="Optional">
               <Textarea
                 id="wastage-notes"
@@ -568,29 +585,6 @@ export function WastageDialog({
                 onChange={(event) => setNotes(event.target.value)}
               />
             </Field>
-          </section>
-
-          <DialogFooter className="items-center sm:justify-between">
-            <p className="text-[13px] text-muted-foreground" aria-live="polite">
-              {total > 0 ? (
-                <>
-                  <strong className="text-foreground tabular-nums">{pieces(total)}</strong> of {items}{" "}
-                  {items === 1 ? "item" : "items"} to make
-                </>
-              ) : null}
-            </p>
-            <div className="flex flex-col-reverse gap-2 sm:flex-row">
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={make.isPending}>
-                {make.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <Recycle aria-hidden />}
-                Make items
-              </Button>
-            </div>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    </FormDialog>
   );
 }

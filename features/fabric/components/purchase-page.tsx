@@ -227,8 +227,8 @@ export function PurchasePage() {
           title={`Delete purchase ${number}?`}
           confirmLabel="Delete purchase"
           onOpenChange={close}
-          onDelete={async (reason) => {
-            await remove.mutateAsync({ id: inward.id, reason });
+          onDelete={async (reason, season) => {
+            await remove.mutateAsync({ id: inward.id, reason, ...season });
             toast.success(`${number} deleted.`);
             setDialog(null);
           }}

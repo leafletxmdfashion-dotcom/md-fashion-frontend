@@ -125,7 +125,7 @@ test("buying more of an item from its page adds to its existing stock and sizes"
       method: "POST",
       headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
       body: JSON.stringify({
-        importDate: new Date().toISOString().slice(0, 10),
+        importDate: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kathmandu" }).format(new Date()),
         vendor: "E2E First Vendor",
         billNo: null,
         notes: null,

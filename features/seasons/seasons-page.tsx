@@ -110,7 +110,7 @@ function EditDialog({
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="text-lg font-semibold">Edit {season.name}</DialogTitle>
+          <DialogTitle>Edit {season.name}</DialogTitle>
           <DialogDescription>
             Rename it, change its notes, or correct when it started. Work already posted in it keeps the start on or
             before its first date.
@@ -357,7 +357,7 @@ function EndDialog({
               <CircleCheck className="size-6" aria-hidden />
             </span>
             <DialogHeader className="items-center gap-1.5">
-              <DialogTitle className="text-lg font-semibold">{ended.name} has ended</DialogTitle>
+              <DialogTitle>{ended.name} has ended</DialogTitle>
               <DialogDescription>
                 Its records are locked and can only be read. Cutting pay is in each master&apos;s ledger. Nothing new
                 can be posted until the next season starts.
@@ -728,7 +728,7 @@ function ReopenDialog({ season, onOpenChange }: { season: Season; onOpenChange: 
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="text-lg font-semibold">Reopen {season.name}?</DialogTitle>
+          <DialogTitle>Reopen {season.name}?</DialogTitle>
           <DialogDescription>Its dates open for posting again until you end it again.</DialogDescription>
         </DialogHeader>
         <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-5">

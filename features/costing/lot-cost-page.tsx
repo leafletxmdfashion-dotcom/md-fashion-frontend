@@ -21,6 +21,7 @@ import { toast } from "sonner";
 
 import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
+import { FormDialog, FormSection } from "@/components/form/form-dialog";
 import { ListPagination } from "@/components/list-pagination";
 import { Page } from "@/components/page-header";
 import { SearchInput } from "@/components/search-input";
@@ -85,8 +86,7 @@ function AddCostDialog({ lot, onOpenChange }: { lot: LotCostSummary; onOpenChang
   const [formError, setFormError] = useState<string | null>(null);
   const spec = MANUAL_COST_KINDS.find((item) => item.value === kind)!;
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const submit = async () => {
     setFormError(null);
 
     const next: Record<string, string> = {};
@@ -122,16 +122,31 @@ function AddCostDialog({ lot, onOpenChange }: { lot: LotCostSummary; onOpenChang
   };
 
   return (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Add cost · {lot.lotNumber}</DialogTitle>
-          <DialogDescription>
-            Fabric, cutting, stitching and packing are added automatically. Add only what they do not cover.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-4">
-          {formError ? <FormAlert>{formError}</FormAlert> : null}
+    <FormDialog
+      size="md"
+      title={`Add cost · ${lot.lotNumber}`}
+      description="Fabric, cutting, stitching and packing are added automatically. Add only what they do not cover."
+      onOpenChange={onOpenChange}
+      onSubmit={() => void submit()}
+      summary={Number(amount) > 0 ? `${spec.label} of ${moneyText(amount)}` : "Nothing entered yet"}
+      actions={
+        <>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={add.isPending}>
+            {add.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <Plus aria-hidden />}
+            Add cost
+          </Button>
+        </>
+      }
+    >
+      {formError ? (
+        <div>
+          <FormAlert>{formError}</FormAlert>
+        </div>
+      ) : null}
+      <FormSection step={1} title="Cost">
           <Field id="cost-kind" label="What is it?" description={spec.hint}>
             <SegmentedControl
               id="cost-kind"
@@ -168,6 +183,8 @@ function AddCostDialog({ lot, onOpenChange }: { lot: LotCostSummary; onOpenChang
               />
             </Field>
           </div>
+      </FormSection>
+      <FormSection step={2} title="What it is for">
           <Field id="cost-note" label="What for" error={errors.note}>
             <Input
               {...fieldProps("cost-note", errors.note)}
@@ -185,18 +202,8 @@ function AddCostDialog({ lot, onOpenChange }: { lot: LotCostSummary; onOpenChang
               onChange={(event) => setReference(event.target.value)}
             />
           </Field>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={add.isPending}>
-              {add.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <Plus aria-hidden />}
-              Add cost
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+      </FormSection>
+    </FormDialog>
   );
 }
 

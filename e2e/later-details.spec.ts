@@ -5,7 +5,7 @@ import { login } from "./helpers";
 // Details that arrive after the work: fabric received before its bill, and a stitching
 // issue handed out before its rate was agreed. Both are completed later from their screens.
 
-const today = new Date().toISOString().slice(0, 10);
+const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kathmandu" }).format(new Date());
 
 async function signIn(page: Page, email: string) {
   await page.context().clearCookies();
@@ -115,15 +115,22 @@ test("a stitching issue handed out without a rate gets one later", async ({ page
     teams: [{ karigarId: tailor, lines: [{ sizeLabel: "M", quantity: 20 }] }],
   });
   await page.goto("/stitching");
-  await page.getByRole("button", { name: /Rate pending/ }).click();
+  await page.getByRole("radio", { name: "Rate pending" }).click();
 
   const row = page.getByRole("row", { name: /LT-1/ });
 
   await expect(row).toContainText("rate pending");
-  await row.click();
-  await page.getByRole("button", { name: "Set rate" }).click();
-  await page.getByLabel("Rate per piece").fill("12");
-  await page.getByRole("button", { name: "Save rate" }).click();
-  await expect(page.getByText(/rate saved at Rs 12\.00 a piece/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Change rate" })).toBeVisible();
+  // The rate is set where everything else about the issue is corrected: Edit, from the row's menu.
+  await row.getByRole("button", { name: "Row actions" }).click();
+  await page.getByRole("menuitem", { name: "Edit issue and set rate" }).click();
+
+  const edit = page.getByRole("dialog", { name: /^Edit SI-\d{4}$/ });
+
+  await edit.getByLabel("Rate per piece").fill("12");
+  await edit.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText(/SI-\d{4} updated\./)).toBeVisible();
+  // Priced now: it leaves the Rate pending view.
+  await expect(page.getByRole("row", { name: /LT-1/ })).toHaveCount(0);
+  await page.getByRole("radio", { name: "All", exact: true }).click();
+  await expect(page.getByRole("row", { name: /LT-1/ })).toContainText("Rs 12.00/pc");
 });

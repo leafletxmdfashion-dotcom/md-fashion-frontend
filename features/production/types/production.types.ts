@@ -1,11 +1,14 @@
 // Mirrors the production API (md_backend/src/modules/{cutting,articles,karigars}).
 // Weights travel as exact decimal strings in kg; money and counts as numbers or strings as the API sends them.
 
+
+import type { RecordedSource } from "@/features/wastage/wastage-sources";
 export type LotStatus = "DRAFT" | "ACTIVE" | "COMPLETED" | "CANCELLED";
 
-export type BatchStatus = "DRAFT" | "ISSUED" | "FINALIZED" | "REVERSED";
+/** REVERSED: deleted (or replaced by an edit) after finalizing. DELETED: deleted before finalizing. */
+export type BatchStatus = "DRAFT" | "ISSUED" | "FINALIZED" | "REVERSED" | "DELETED";
 
-export type RollStatus = BatchStatus;
+export type RollStatus = "DRAFT" | "ISSUED" | "FINALIZED" | "REVERSED";
 
 export type WeightSource = "MEASURED" | "CALCULATED";
 
@@ -87,6 +90,8 @@ export interface Karigar {
   payRate: number | null;
   earned: number | null;
   active: boolean;
+  /** On the roster of the season being shown; null when there is no season yet. */
+  seasonStatus: SeasonStatus | null;
   notes: string | null;
   /** The login this person uses to see their own ledger. */
   /** The login linked to this person (email or phone, at least one). */
@@ -99,7 +104,27 @@ export interface Karigar {
   createdAt: string;
 }
 
+export type SeasonStatus = "ACTIVE" | "ARCHIVED" | "NOT_ENROLLED";
+
+/** The work a person is being picked for; the server offers only people whose job fits. */
+export type WorkPurpose = "CUTTING" | "STITCHING" | "PACKING";
+
+/** Someone already on file who may be the person being added. */
+export interface DuplicateCandidate {
+  id: string;
+  code: string;
+  name: string;
+  phone: string | null;
+  category: KarigarCategory;
+  seasonStatus: SeasonStatus | null;
+  active: boolean;
+  /** Exact name or phone is a strong match; SIMILAR is only a hint. */
+  match: "EXACT_NAME" | "EXACT_PHONE" | "SIMILAR";
+}
+
 export interface KarigarInput {
+  /** Sent after the user saw the matches and said this is someone else. */
+  confirmDistinct?: boolean;
   name: string;
   phone: string | null;
   category: KarigarCategory;
@@ -283,6 +308,10 @@ export interface Batch {
   id: string;
   number: number;
   status: BatchStatus;
+  /** Edited by replacement: same number, new id. An old revision names the one that replaced it. */
+  revision: number;
+  replacesId: string | null;
+  replacedById: string | null;
   cuttingDate: string;
   notes: string | null;
   lot: {
@@ -294,6 +323,9 @@ export interface Batch {
     fabric: { id: string; code: string; name: string; unit: string };
   };
   cuttingMaster: { id: string; name: string; payMode: PayMode } | null;
+  /** WASTAGE: counted pieces cut from leftover fabric. No Thaan, no Pala, nothing taken from the store. */
+  origin: "STOCK" | "WASTAGE";
+  wastageSource: RecordedSource | null;
   marker: MarkerSettings & {
     calculatedPalaKg: string | null;
     activePalaKg: string | null;

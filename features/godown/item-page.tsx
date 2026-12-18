@@ -16,7 +16,7 @@ import { useState } from "react";
 
 import { DataTable, useDataTableState, type DataColumn } from "@/components/data-table/data-table";
 import { Page } from "@/components/page-header";
-import { StatCard, StatCardSkeleton } from "@/components/stat-card";
+import { StatCard, StatCardSkeleton, StatGrid } from "@/components/stat-card";
 import { EmptyState, ErrorState } from "@/components/states";
 import { StatusChip, type StatusTone } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,7 @@ import { hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate } from "@/features/fabric/lib/format";
 import { moneyText } from "@/features/production/lib/format";
 import { NeedsSeason } from "@/features/seasons/season-gate";
+import { Panel } from "@/features/seasons/season-ui";
 import { useUrlFilters } from "@/hooks/use-url-filters";
 import { cn } from "@/lib/utils";
 
@@ -187,7 +188,7 @@ function SizeGrid({ item }: { item: StockItem }) {
       {item.sizes.map((size) => (
         <li
           key={size.size}
-          className={cn("grid gap-1 rounded-lg border bg-card p-3", size.balance === 0 && "opacity-60")}
+          className={cn("grid gap-1 rounded-lg border bg-surface-subtle/50 p-3", size.balance === 0 && "opacity-60")}
         >
           <span className="text-xs font-medium text-muted-foreground">Size {size.size}</span>
           <span className="text-xl font-semibold tabular-nums">{n(size.balance)}</span>
@@ -252,11 +253,11 @@ export function GodownItemPage() {
         {item.isError ? (
           <ErrorState title="Could not load the item" error={item.error} onRetry={() => void item.refetch()} />
         ) : item.isLoading ? (
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <StatGrid>
             {Array.from({ length: 5 }, (_, index) => (
               <StatCardSkeleton key={index} />
             ))}
-          </div>
+          </StatGrid>
         ) : !data ? (
           <div className="rounded-lg border bg-card">
             <EmptyState
@@ -272,7 +273,7 @@ export function GodownItemPage() {
           </div>
         ) : (
           <div className="grid gap-5">
-            <div className={cn("grid grid-cols-2 gap-3", data.value !== null ? "lg:grid-cols-6" : "lg:grid-cols-5")}>
+            <StatGrid>
               <StatCard
                 label="In godown"
                 icon={Warehouse}
@@ -322,14 +323,15 @@ export function GodownItemPage() {
                   tone={data.unvalued > 0 ? "warning" : "default"}
                 />
               ) : null}
-            </div>
+            </StatGrid>
 
-            <section className="grid gap-3" aria-labelledby="item-sizes">
-              <h2 id="item-sizes" className="text-sm font-semibold">
-                Stock by size
-              </h2>
+            <Panel
+              id="item-sizes"
+              title="Stock by size"
+              description="Pieces in the godown now, with what came in and what left. All lots and colours together."
+            >
               <SizeGrid item={data} />
-            </section>
+            </Panel>
 
             <Tabs value={tab} onValueChange={(value) => setFilters({ view: value === "lots" ? "" : String(value) })}>
               <TabsList>

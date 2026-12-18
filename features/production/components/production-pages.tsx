@@ -1,6 +1,6 @@
 "use client";
 
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 
 import { Page } from "@/components/page-header";
 import { ErrorState } from "@/components/states";
@@ -12,7 +12,7 @@ import type { Permission } from "@/features/auth/types/auth.types";
 
 import { useBatch } from "../hooks/use-production";
 import { cutNumber } from "../lib/format";
-import { batchValues, newProductionValues } from "../lib/form-model";
+import { batchValues, correctionValues, newProductionValues } from "../lib/form-model";
 import { BatchView } from "./batch-view";
 import { CuttingForm } from "./cutting-form";
 
@@ -77,6 +77,31 @@ export function BatchPage() {
     (data.status === "DRAFT" || data.status === "ISSUED") &&
     (data.lot.status === "DRAFT" || data.lot.status === "ACTIVE") &&
     hasPermission(user, "production.manage");
+
+  // /cutting/<id>?edit=1: correct a finalized cutting in the same form (see BatchView's Edit).
+  const correcting =
+    useSearchParams().get("edit") === "1" &&
+    data?.status === "FINALIZED" &&
+    data.lot.status === "ACTIVE" &&
+    hasPermission(user, "production.manage") &&
+    (hasPermission(user, "cutting.reverse") || hasPermission(user, "corrections.self"));
+
+  if (data && correcting) {
+    return (
+      <ProductionPage
+        title={`Edit ${cutNumber(data.number)}`}
+        back={{ href: `/cutting/${data.id}`, label: `Back to ${cutNumber(data.number)}` }}
+        description={`Lot ${data.lot.lotNumber} · ${data.lot.article.name} · ${data.lot.fabric.name}`}
+        permission="production.manage"
+      >
+        <CuttingForm
+          key={data.updatedAt}
+          mode={{ kind: "edit", batch: data }}
+          defaultValues={correctionValues(data)}
+        />
+      </ProductionPage>
+    );
+  }
 
   // A finished cutting (or one this user may only view) is a record page of its own.
   if (data && !editable) return <BatchView batch={data} />;

@@ -9,19 +9,12 @@ import { z } from "zod";
 
 import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
+import { FormDialog, FormSection } from "@/components/form/form-dialog";
 import { SuggestInput } from "@/components/form/suggest-input";
 import { DateField } from "@/components/ui/date-field";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { Textarea } from "@/components/ui/textarea";
@@ -196,23 +189,53 @@ export function InwardFormDialog({
     }
   });
 
+  if (!open) return null;
+
+  const hasQuantity = Number.isFinite(quantity) && quantity > 0;
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl"
-        // Fabric already named (opened from a filtered list): start typing the quantity.
-        initialFocus={defaultFabricName ? () => document.getElementById("inward-quantity") : true}
+    <FormDialog
+      title="Add purchase"
+      description="Name the fabric and how much came in. New fabrics are created for you; stock goes up through the ledger."
+      onOpenChange={onOpenChange}
+      onSubmit={() => void onSubmit()}
+      // Fabric already named (opened from a filtered list): start typing the quantity.
+      initialFocus={defaultFabricName ? () => document.getElementById("inward-quantity") : true}
+      summary={
+        hasQuantity
+          ? `${formatQty(quantity, unit)} into stock${billPending ? " · bill to come" : ""}`
+          : "Nothing entered yet"
+      }
+      actions={
+        <>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={isSubmitting}>
+            {isSubmitting ? <Loader2 className="animate-spin" aria-hidden /> : null}
+            Add purchase
+          </Button>
+        </>
+      }
+    >
+      {errors.root?.server ? (
+        <div>
+          <FormAlert>{errors.root.server.message}</FormAlert>
+        </div>
+      ) : null}
+
+      <FormSection
+        step={1}
+        title="Fabric"
+        aside={
+          descriptionOpen ? null : (
+            <Button type="button" variant="ghost" size="sm" onClick={() => setShowDescription(true)}>
+              <Plus aria-hidden />
+              Add fabric description
+            </Button>
+          )
+        }
       >
-        <DialogHeader>
-          <DialogTitle>Add purchase</DialogTitle>
-          <DialogDescription>
-            Name the fabric and how much came in. New fabrics are created for you; stock goes up through the ledger.
-          </DialogDescription>
-        </DialogHeader>
-
-        <form onSubmit={onSubmit} noValidate className="grid gap-4">
-          {errors.root?.server ? <FormAlert>{errors.root.server.message}</FormAlert> : null}
-
           <div className="grid gap-4 sm:grid-cols-[1fr_11rem]">
             <Field id="inward-fabric" label="Fabric name" error={errors.fabricName?.message} description={fabricHint}>
               <Controller
@@ -258,8 +281,20 @@ export function InwardFormDialog({
               />
             </Field>
           </div>
+          {descriptionOpen ? (
+            <Field id="inward-description" label="Fabric description" error={errors.description?.message}>
+              <Textarea
+                {...fieldProps("inward-description", errors.description?.message)}
+                rows={2}
+                placeholder="e.g. 180 GSM, 72 inch width, bio-washed"
+                {...form.register("description")}
+              />
+            </Field>
+          ) : null}
+      </FormSection>
 
-          <div className="grid gap-4 sm:grid-cols-4">
+      <FormSection step={2} title="Quantity and price" hint="What came in and what it cost.">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <Field id="inward-date" label="Date" error={errors.inwardDate?.message}>
               <Controller
                 control={form.control}
@@ -349,7 +384,9 @@ export function InwardFormDialog({
               </span>
             </label>
           </div>
+      </FormSection>
 
+      <FormSection step={3} title="Supplier and reorder" optional>
           <div className="grid gap-4 sm:grid-cols-3">
             <Field
               id="inward-threshold"
@@ -405,17 +442,7 @@ export function InwardFormDialog({
               />
             </Field>
           </div>
-
-          {descriptionOpen ? (
-            <Field id="inward-description" label="Fabric description" error={errors.description?.message}>
-              <Textarea
-                {...fieldProps("inward-description", errors.description?.message)}
-                rows={2}
-                placeholder="e.g. 180 GSM, 72 inch width, bio-washed"
-                {...form.register("description")}
-              />
-            </Field>
-          ) : null}
+      </FormSection>
 
           <Field id="inward-notes" label="Notes" error={errors.notes?.message}>
             <Textarea
@@ -425,28 +452,6 @@ export function InwardFormDialog({
               {...form.register("notes")}
             />
           </Field>
-
-          <DialogFooter className="sm:justify-between">
-            {descriptionOpen ? (
-              <span />
-            ) : (
-              <Button type="button" variant="ghost" size="sm" onClick={() => setShowDescription(true)}>
-                <Plus aria-hidden />
-                Add fabric description
-              </Button>
-            )}
-            <div className="flex flex-col-reverse gap-2 sm:flex-row">
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={isSubmitting}>
-                {isSubmitting ? <Loader2 className="animate-spin" aria-hidden /> : null}
-                Add purchase
-              </Button>
-            </div>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    </FormDialog>
   );
 }

@@ -11,7 +11,15 @@ const TONE = {
   success: "text-success",
 } as const;
 
-const frame = "relative grid gap-1 rounded-lg border bg-card p-4 text-left sm:p-5";
+const frame = "relative grid min-w-0 content-start gap-1 rounded-lg border bg-card p-3.5 text-left shadow-xs sm:p-5";
+
+/**
+ * The row of KPI tiles at the top of a page: two across on a phone, one row once there is room
+ * (the columns are in globals.css, by how many tiles there are). Every list page uses this.
+ */
+export function StatGrid({ className, ...props }: React.ComponentProps<"div">) {
+  return <div className={cn("stat-grid", className)} {...props} />;
+}
 
 /** KPI tile: label, large value, optional context line. A `href` or `onClick` makes it a drill-down. */
 export function StatCard({
@@ -38,11 +46,15 @@ export function StatCard({
         {Icon ? <Icon className="size-4 shrink-0 opacity-70" aria-hidden /> : null}
       </span>
       <span
-        className={cn("text-lg leading-tight font-bold tracking-tight wrap-break-word tabular-nums sm:text-2xl", TONE[tone])}
+        className={cn("text-lg leading-tight font-bold tracking-tight wrap-break-word tabular-nums sm:text-[22px] xl:text-2xl", TONE[tone])}
       >
         {value}
       </span>
-      {context ? <span className="truncate text-xs text-muted-foreground">{context}</span> : null}
+      {context ? (
+        <span className="line-clamp-2 text-xs text-pretty text-muted-foreground" title={context}>
+          {context}
+        </span>
+      ) : null}
     </>
   );
   const interactive = cn(

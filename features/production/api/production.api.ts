@@ -7,6 +7,7 @@ import type {
   BatchPage,
   CreateLotInput,
   CuttingDraftInput,
+  DuplicateCandidate,
   Karigar,
   KarigarInput,
   KarigarOption,
@@ -14,6 +15,7 @@ import type {
   LotDetail,
   LotPage,
   UpdateLotInput,
+  WorkPurpose,
 } from "../types/production.types";
 
 export const productionKeys = {
@@ -24,7 +26,8 @@ export const productionKeys = {
   batch: (id: string) => [...productionKeys.all, "batch", id] as const,
   articleOptions: () => [...productionKeys.all, "article-options"] as const,
   karigars: (filters: ListFilters) => [...productionKeys.all, "karigars", filters] as const,
-  karigarOptions: (category?: string) => [...productionKeys.all, "karigar-options", category ?? "all"] as const,
+  karigarOptions: (category?: string, purpose?: string) =>
+    [...productionKeys.all, "karigar-options", category ?? "all", purpose ?? "any"] as const,
 };
 
 /** Drops empty filters so they never reach the query string. */
@@ -96,6 +99,11 @@ export const productionApi = {
     await api.delete(`/cutting-batches/${id}`);
   },
 
+  /** Delete a cutting that holds fabric (reason optional). Refused with the stitching issues built on it. */
+  async deleteCutting({ id, reason, currentSeason }: { id: string; reason: string | null; currentSeason?: boolean }): Promise<void> {
+    await api.delete(`/cutting-batches/${id}`, { ...POSTING, data: { reason, currentSeason } });
+  },
+
   /** Issues the batch's fabric; unsaved form edits sent as `cutting` are saved first, in the same request. */
   async issue({ id, cutting }: { id: string; cutting?: CuttingDraftInput }): Promise<Batch> {
     return (await unwrap(api.post<ApiSuccess<{ batch: Batch }>>(`/cutting-batches/${id}/issue`, { cutting }, POSTING)))
@@ -132,11 +140,44 @@ export const productionApi = {
     );
   },
 
-  async karigarOptions(category?: string, signal?: AbortSignal): Promise<KarigarOption[]> {
+  async setKarigarActive({ id, active }: { id: string; active: boolean }): Promise<Karigar> {
+    return (await unwrap(api.patch<ApiSuccess<{ karigar: Karigar }>>(`/karigars/${id}/status`, { active }))).karigar;
+  },
+
+  /** Archive or restore a person in one season; an ended season needs a reason. */
+  async setSeasonMembership({
+    id,
+    ...body
+  }: {
+    id: string;
+    seasonId: string;
+    status: "ACTIVE" | "ARCHIVED";
+    reason?: string;
+  }): Promise<Karigar> {
+    return (await unwrap(api.patch<ApiSuccess<{ karigar: Karigar }>>(`/karigars/${id}/season-membership`, body)))
+      .karigar;
+  },
+
+  async duplicateCandidates(name: string, phone: string | null): Promise<DuplicateCandidate[]> {
+    return (
+      await unwrap(
+        api.get<ApiSuccess<{ candidates: DuplicateCandidate[] }>>("/karigars/duplicate-candidates", {
+          params: params({ name, phone: phone ?? undefined }),
+        }),
+      )
+    ).candidates;
+  },
+
+  /** `purpose`: people who can be given that work now. "PAYEE": everyone, former workers included. */
+  async karigarOptions(
+    category?: string,
+    purpose?: WorkPurpose | "PAYEE",
+    signal?: AbortSignal,
+  ): Promise<KarigarOption[]> {
     return (
       await unwrap(
         api.get<ApiSuccess<{ karigars: KarigarOption[] }>>("/karigars/options", {
-          params: params({ category }),
+          params: params({ category, ...(purpose === "PAYEE" ? { scope: "all" } : { purpose }) }),
           signal,
         }),
       )

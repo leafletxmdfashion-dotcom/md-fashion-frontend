@@ -8,13 +8,13 @@ import { z } from "zod";
 
 import { Field, fieldProps } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
+import { FormDialog, FormSection } from "@/components/form/form-dialog";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -81,8 +81,31 @@ function EditForm({ fabric, onDone }: { fabric: Fabric; onDone: () => void }) {
   });
 
   return (
-    <form onSubmit={onSubmit} noValidate className="grid gap-4">
-      {errors.root?.server ? <FormAlert>{errors.root.server.message}</FormAlert> : null}
+    <FormDialog
+      size="md"
+      title="Edit fabric"
+      description={`${fabric.code} · Fix a misspelt name or update its details. Stock and history stay as they are.`}
+      onOpenChange={(open) => (open ? undefined : onDone())}
+      onSubmit={() => void onSubmit()}
+      summary={form.formState.isDirty ? "Unsaved changes" : "No changes yet"}
+      actions={
+        <>
+          <Button type="button" variant="outline" onClick={onDone}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={isSubmitting}>
+            {isSubmitting ? <Loader2 className="animate-spin" aria-hidden /> : null}
+            Save changes
+          </Button>
+        </>
+      }
+    >
+      {errors.root?.server ? (
+        <div>
+          <FormAlert>{errors.root.server.message}</FormAlert>
+        </div>
+      ) : null}
+      <FormSection step={1} title="Name and unit">
 
       <div className="grid gap-4 sm:grid-cols-[1fr_11rem]">
         <Field
@@ -125,7 +148,9 @@ function EditForm({ fabric, onDone }: { fabric: Fabric; onDone: () => void }) {
           />
         </Field>
       </div>
+      </FormSection>
 
+      <FormSection step={2} title="Stock alert and description" optional>
       <Field
         id="fabric-threshold"
         label="Reorder level"
@@ -156,17 +181,8 @@ function EditForm({ fabric, onDone }: { fabric: Fabric; onDone: () => void }) {
           {...form.register("description")}
         />
       </Field>
-
-      <DialogFooter>
-        <Button type="button" variant="outline" onClick={onDone}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={isSubmitting}>
-          {isSubmitting ? <Loader2 className="animate-spin" aria-hidden /> : null}
-          Save changes
-        </Button>
-      </DialogFooter>
-    </form>
+      </FormSection>
+    </FormDialog>
   );
 }
 
@@ -182,19 +198,18 @@ export function EditFabricDialog({
 }) {
   const fabric = useFabric(fabricId);
 
+  if (!open) return null;
+
+  if (fabric.data) return <EditForm fabric={fabric.data} onDone={() => onOpenChange(false)} />;
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Edit fabric</DialogTitle>
-          <DialogDescription>
-            {fabric.data ? `${fabric.data.code} · ` : null}Fix a misspelt name or update its details. Stock and history
-            stay as they are.
-          </DialogDescription>
+          <DialogDescription>Fix a misspelt name or update its details. Stock and history stay as they are.</DialogDescription>
         </DialogHeader>
-        {fabric.data ? (
-          <EditForm fabric={fabric.data} onDone={() => onOpenChange(false)} />
-        ) : fabric.isError ? (
+        {fabric.isError ? (
           <FormAlert>Could not load this fabric. Close and try again.</FormAlert>
         ) : (
           <div className="grid gap-4" aria-busy>

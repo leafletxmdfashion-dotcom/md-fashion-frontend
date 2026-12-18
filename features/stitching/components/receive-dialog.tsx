@@ -6,29 +6,23 @@ import { toast } from "sonner";
 
 import { Field } from "@/components/form/field";
 import { FormAlert } from "@/components/form/form-alert";
+import { FormDialog, FormSection } from "@/components/form/form-dialog";
 import { DateField } from "@/components/ui/date-field";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
 import { todayISO } from "@/features/fabric/lib/format";
+import { useKarigarOptions } from "@/features/production/hooks/use-production";
 import { moneyText } from "@/features/production/lib/format";
 import { ApiError } from "@/lib/api-client";
 
-import { useReceive, useRejectReasons } from "../hooks/use-stitching";
+import { useEditReceipt, useReceive, useRejectReasons } from "../hooks/use-stitching";
 import { lineLabel, pieces, previewSplit, receiptNumber, toPaisa } from "../lib/format";
-import type { IssueDetail, SplitMethod } from "../types/stitching.types";
+import type { IssueDetail, IssueLine, Receipt, SplitMethod } from "../types/stitching.types";
 
 interface LineValues {
   good: string;
@@ -40,32 +34,99 @@ interface LineValues {
 
 const count = (text: string) => (text.trim() === "" ? 0 : Number(text));
 
+const text = (pieces: number | undefined) => (pieces ? String(pieces) : "");
+
 const METHODS: { value: SplitMethod; label: string }[] = [
   { value: "EQUAL", label: "Equally" },
   { value: "PERCENT", label: "By share %" },
   { value: "AMOUNT", label: "By amount" },
 ];
 
-/** Receive stitched pieces of one issue: Good, Rework, Reject per line, and how the team's pay is split. */
-export function ReceiveDialog({ issue, onOpenChange }: { issue: IssueDetail; onOpenChange: (open: boolean) => void }) {
+/** Someone this receipt can pay: on the issue's roster, or added for this receipt only. */
+interface Payee {
+  karigarId: string;
+  name: string;
+  added: boolean;
+  included: boolean;
+}
+
+/**
+ * Receive stitched pieces of one issue: Good, Rework, Reject per line, who is paid for this
+ * receipt and how their pay is split. The next receipt starts from the issue's roster again.
+ * With `editing`, it corrects that receipt instead: its lines, people and split come prefilled, and
+ * saving replaces it under the same number.
+ */
+export function ReceiveDialog({
+  issue,
+  editing,
+  onOpenChange,
+}: {
+  issue: IssueDetail;
+  editing?: Receipt;
+  onOpenChange: (open: boolean) => void;
+}) {
   const { data: user } = useCurrentUser();
   const reasons = useRejectReasons();
   const receive = useReceive();
+  const edit = useEditReceipt();
+  const saving = receive.isPending || edit.isPending;
   const canSeeMoney = hasPermission(user, "costing.view");
-  const open = issue.lines.filter((line) => line.outstanding > 0);
-  const [date, setDate] = useState(todayISO());
+  const own = (line: IssueLine) =>
+    editing?.lines.find((row) => row.colour === line.colour && row.sizeLabel === line.sizeLabel);
+  // Correcting a receipt: its own pieces count as still with the team.
+  const open = issue.lines
+    .map((line) => ({ ...line, outstanding: line.outstanding + (own(line)?.received ?? 0) }))
+    .filter((line) => line.outstanding > 0);
+  // A receipt from before people were kept per receipt has none: start from the issue's roster.
+  const people = editing?.participants.length ? editing.participants : null;
+  const [date, setDate] = useState(editing?.date ?? todayISO());
 
   const [values, setValues] = useState<Record<string, LineValues>>(
-    Object.fromEntries(open.map((line) => [line.id, { good: "", rework: "", reject: "", reason: "", other: "" }])),
+    Object.fromEntries(
+      open.map((line) => {
+        const was = own(line);
+        const other = was?.rejectReason?.startsWith("Other: ") ? was.rejectReason.slice(7) : "";
+
+        return [
+          line.id,
+          {
+            good: text(was?.good),
+            rework: text(was?.rework),
+            reject: text(was?.reject),
+            reason: other ? "Other" : (was?.rejectReason ?? ""),
+            other,
+          },
+        ];
+      }),
+    ),
   );
 
-  const [method, setMethod] = useState<SplitMethod>(issue.splitMethod);
+  const [method, setMethod] = useState<SplitMethod>(editing?.splitMethod ?? issue.splitMethod);
 
   const [shares, setShares] = useState<Record<string, string>>(
-    Object.fromEntries(issue.members.map((member) => [member.karigarId, member.sharePercent?.toString() ?? ""])),
+    people
+      ? Object.fromEntries(people.map((person) => [person.karigarId, person.percent?.toString() ?? ""]))
+      : Object.fromEntries(issue.members.map((member) => [member.karigarId, member.sharePercent?.toString() ?? ""])),
   );
 
-  const [amounts, setAmounts] = useState<Record<string, string>>({});
+  const [amounts, setAmounts] = useState<Record<string, string>>(
+    Object.fromEntries((people ?? []).flatMap((person) => (person.amount ? [[person.karigarId, person.amount]] : []))),
+  );
+  const [payees, setPayees] = useState<Payee[]>(
+    people
+      ? people.map((person) => ({
+          karigarId: person.karigarId,
+          name: person.name,
+          added: person.source === "ADDED",
+          included: person.included,
+        }))
+      : issue.members.map((member) => ({ karigarId: member.karigarId, name: member.name, added: false, included: true })),
+  );
+  const workers = useKarigarOptions(undefined, "STITCHING");
+  const addable = (workers.data ?? []).filter((person) => !payees.some((payee) => payee.karigarId === person.id));
+  const paid = payees.filter((payee) => payee.included);
+  // One submission, one key: a retry after a lost reply cannot record the receipt twice.
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -87,17 +148,18 @@ export function ReceiveDialog({ issue, onOpenChange }: { issue: IssueDetail; onO
   const ratePaisa = issue.rate === null ? null : toPaisa(issue.rate);
   const totalPaisa = ratePaisa === null ? null : good * ratePaisa;
 
+  // Only the people ticked are paid; someone unticked keeps what was typed but gets nothing.
   const weights =
     method === "EQUAL"
-      ? issue.members.map(() => 1)
-      : issue.members.map((member) => Math.round(Number(shares[member.karigarId] || 0) * 100));
+      ? paid.map(() => 1)
+      : paid.map((payee) => Math.round(Number(shares[payee.karigarId] || 0) * 100));
 
   const shareTotal = weights.reduce((sum, weight) => sum + weight, 0);
-  const preview = totalPaisa === null ? null : previewSplit(totalPaisa, weights);
-  const amountTotal = issue.members.reduce((sum, member) => sum + (toPaisa(amounts[member.karigarId] || "0") ?? 0), 0);
+  const split = totalPaisa === null || paid.length === 0 ? null : previewSplit(totalPaisa, weights);
+  const preview = split ? new Map(paid.map((payee, index) => [payee.karigarId, split[index] ?? 0])) : null;
+  const amountTotal = paid.reduce((sum, payee) => sum + (toPaisa(amounts[payee.karigarId] || "0") ?? 0), 0);
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const submit = async () => {
     setFormError(null);
 
     const next: Record<string, string> = {};
@@ -116,7 +178,8 @@ export function ReceiveDialog({ issue, onOpenChange }: { issue: IssueDetail; onO
 
     if (good + rework + reject === 0) next.lines = "Enter the pieces received.";
 
-    if (method === "PERCENT" && shareTotal !== 10_000)
+    if (good + rework > 0 && paid.length === 0) next.split = "Tick at least one person to pay.";
+    else if (method === "PERCENT" && shareTotal !== 10_000)
       next.split = `Shares add up to ${(shareTotal / 100).toFixed(2)}%; make them 100%.`;
 
     if (method === "AMOUNT" && totalPaisa !== null && amountTotal !== totalPaisa) {
@@ -128,8 +191,7 @@ export function ReceiveDialog({ issue, onOpenChange }: { issue: IssueDetail; onO
     if (Object.keys(next).length > 0) return;
 
     try {
-      const updated = await receive.mutateAsync({
-        issueId: issue.id,
+      const body = {
         receiptDate: date,
         notes: null,
         lines: open.map((line) => {
@@ -148,29 +210,28 @@ export function ReceiveDialog({ issue, onOpenChange }: { issue: IssueDetail; onO
                 : null,
           };
         }),
-        // Rate pending: pay is split the issue's way when the rate is set (the API refuses a split now).
-        split: issue.ratePending
-          ? undefined
-          : {
-              method,
-              members: issue.members.map((member) => ({
-                karigarId: member.karigarId,
-                percent: method === "PERCENT" ? Number(shares[member.karigarId] || 0) : null,
-                amount: method === "AMOUNT" ? Number(amounts[member.karigarId] || 0) : null,
-              })),
-            },
-      });
-
-      const receipt = updated.receipts.at(-1);
+        // Rate pending: who is paid is saved now; the money is posted when the rate is set.
+        splitMethod: method,
+        participants: payees.map((payee) => ({
+          karigarId: payee.karigarId,
+          included: payee.included,
+          percent: payee.included && method === "PERCENT" ? Number(shares[payee.karigarId] || 0) : null,
+          amount: payee.included && method === "AMOUNT" ? Number(amounts[payee.karigarId] || 0) : null,
+        })),
+      };
+      const updated = editing
+        ? await edit.mutateAsync({ id: editing.id, ...body })
+        : await receive.mutateAsync({ issueId: issue.id, idempotencyKey, ...body });
+      const number = editing?.number ?? updated.receipts.at(-1)?.number;
 
       toast.success(
-        `${receipt ? receiptNumber(receipt.number) : "Receipt"}: ${pieces(good)} Good${rework ? `, ${rework} rework` : ""}${reject ? `, ${reject} rejected` : ""}.`,
+        `${number ? receiptNumber(number) : "Receipt"}${editing ? " corrected" : ""}: ${pieces(good)} Good${rework ? `, ${rework} rework` : ""}${reject ? `, ${reject} rejected` : ""}.`,
       );
       onOpenChange(false);
     } catch (caught) {
       const apiError = caught instanceof ApiError ? caught : null;
 
-      setFormError(apiError?.message ?? "Could not record the receipt.");
+      setFormError(apiError?.message ?? (editing ? "Could not save the changes." : "Could not record the receipt."));
     }
   };
 
@@ -180,17 +241,48 @@ export function ReceiveDialog({ issue, onOpenChange }: { issue: IssueDetail; onO
   }));
 
   return (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>Receive from {issue.team.name}</DialogTitle>
-          <DialogDescription>
-            Count what came back: Good is paid now, Rework goes to the rework list, Reject is written off with a reason.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-4">
-          {formError ? <FormAlert>{formError}</FormAlert> : null}
+    <FormDialog
+      title={editing ? `Edit ${receiptNumber(editing.number)}` : `Receive from ${issue.team.name}`}
+      description={
+        editing
+          ? "Correct what came back and who is paid. The pay already posted is taken back and the corrected pay posted, under the same number."
+          : `${issue.lot.lotNumber} · ${issue.lot.articleName} · ${issue.operation}`
+      }
+      size="xl"
+      onOpenChange={onOpenChange}
+      onSubmit={() => void submit()}
+      summary={
+        good + rework + reject > 0 ? (
+          <>
+            <strong className="text-foreground tabular-nums">{pieces(good + rework + reject)}</strong> received
+          </>
+        ) : (
+          "Nothing counted yet"
+        )
+      }
+      actions={
+        <>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={saving}>
+            {saving ? <Loader2 className="animate-spin" aria-hidden /> : null}
+            {editing ? "Save changes" : "Record receipt"}
+          </Button>
+        </>
+      }
+    >
+          {formError ? (
+            <div>
+              <FormAlert>{formError}</FormAlert>
+            </div>
+          ) : null}
 
+          <FormSection
+            step={1}
+            title="What came back"
+            hint="Good is paid now. Rework goes to the rework list. Reject is written off with a reason."
+          >
           <div className="flex flex-wrap items-end justify-between gap-3">
             <Field id="receive-date" label="Date">
               <DateField
@@ -228,11 +320,11 @@ export function ReceiveDialog({ issue, onOpenChange }: { issue: IssueDetail; onO
           </div>
 
           <div className="overflow-x-auto rounded-lg border">
-            <table className="w-full min-w-[40rem] text-[13px]">
+            <table className="w-full min-w-[36rem] text-[13px]">
               <thead className="bg-muted/40 text-xs text-muted-foreground">
                 <tr>
                   <th className="px-3 py-2 text-left font-medium">Size</th>
-                  <th className="px-3 py-2 text-right font-medium">With team</th>
+                  <th className="px-3 py-2 text-right font-medium">{editing ? "Can be received" : "With team"}</th>
                   <th className="w-24 px-2 py-2 text-right font-medium">Good</th>
                   <th className="w-24 px-2 py-2 text-right font-medium">Rework</th>
                   <th className="w-24 px-2 py-2 text-right font-medium">Reject</th>
@@ -313,38 +405,73 @@ export function ReceiveDialog({ issue, onOpenChange }: { issue: IssueDetail; onO
             </table>
           </div>
           {errors.lines ? <p className="text-xs text-destructive">{errors.lines}</p> : null}
+          </FormSection>
 
-          {issue.ratePending ? (
-            <p className="rounded-lg border border-dashed px-3 py-2 text-[13px] text-muted-foreground">
-              The rate is still to be set: these pieces are paid when it is, split the issue&apos;s way.
-            </p>
-          ) : (
-            <fieldset className="grid gap-3 rounded-lg border p-3">
-              <legend className="px-1 text-[13px] font-medium">Pay for {pieces(good)} Good</legend>
-              {/* Splitting by amount shows money, so it needs costing.view (the API re-checks). */}
+          <FormSection
+            step={2}
+            title={`Pay for ${pieces(good)} Good`}
+            hint="Untick anyone who was away for this receipt; add anyone who helped."
+          >
+          <div className="grid gap-3 rounded-lg border bg-card p-3 sm:p-4">
+              {issue.ratePending ? (
+                <p className="text-[13px] text-muted-foreground">
+                  The rate is still to be set: the people ticked here are paid for these pieces when it is.
+                </p>
+              ) : null}
+              {/* Splitting by amount shows money, so it needs costing.view and a rate (the API re-checks). */}
               <SegmentedControl
                 aria-label="Split the pay"
                 value={method}
-                options={canSeeMoney ? METHODS : METHODS.slice(0, 2)}
+                options={canSeeMoney && !issue.ratePending ? METHODS : METHODS.slice(0, 2)}
                 onValueChange={(next) => {
                   setMethod(next);
 
                   if (next === "AMOUNT" && preview) {
                     setAmounts(
                       Object.fromEntries(
-                        issue.members.map((member, index) => [
-                          member.karigarId,
-                          ((preview[index] ?? 0) / 100).toFixed(2),
-                        ]),
+                        [...preview].map(([karigarId, paisa]) => [karigarId, (paisa / 100).toFixed(2)]),
                       ),
                     );
                   }
                 }}
               />
               <ul className="divide-y text-[13px]">
-                {issue.members.map((member, index) => (
+                {payees.map((member) => (
                   <li key={member.karigarId} className="flex items-center justify-between gap-3 py-1.5">
-                    <span>{member.name}</span>
+                    <label className="flex min-w-0 items-center gap-2">
+                      <input
+                        type="checkbox"
+                        className="size-4 accent-primary"
+                        aria-label={`Pay ${member.name}`}
+                        checked={member.included}
+                        onChange={(event) =>
+                          setPayees((current) =>
+                            current.map((payee) =>
+                              payee.karigarId === member.karigarId
+                                ? { ...payee, included: event.target.checked }
+                                : payee,
+                            ),
+                          )
+                        }
+                      />
+                      <span className={member.included ? "truncate" : "truncate text-muted-foreground line-through"}>
+                        {member.name}
+                      </span>
+                      {member.added ? (
+                        <button
+                          type="button"
+                          className="text-xs text-link hover:underline"
+                          onClick={() =>
+                            setPayees((current) => current.filter((payee) => payee.karigarId !== member.karigarId))
+                          }
+                        >
+                          Remove<span className="sr-only"> {member.name}</span>
+                        </button>
+                      ) : null}
+                    </label>
+                    {!member.included ? (
+                      <span className="text-xs text-muted-foreground">Not paid for this receipt</span>
+                    ) : (
                     <span className="flex items-center gap-3">
                       {method === "PERCENT" ? (
                         <InputGroup className="w-28">
@@ -385,13 +512,41 @@ export function ReceiveDialog({ issue, onOpenChange }: { issue: IssueDetail; onO
                         </InputGroup>
                       ) : preview ? (
                         <span className="w-24 text-right font-medium tabular-nums">
-                          {moneyText((preview[index] ?? 0) / 100)}
+                          {moneyText((preview.get(member.karigarId) ?? 0) / 100)}
                         </span>
                       ) : null}
                     </span>
+                    )}
                   </li>
                 ))}
               </ul>
+              {addable.length > 0 ? (
+                <Select
+                  items={addable.map((person) => ({ value: person.id, label: person.name }))}
+                  value={null}
+                  onValueChange={(id) => {
+                    const person = addable.find((option) => option.id === id);
+
+                    if (person) {
+                      setPayees((current) => [
+                        ...current,
+                        { karigarId: person.id, name: person.name, added: true, included: true },
+                      ]);
+                    }
+                  }}
+                >
+                  <SelectTrigger className="h-8 w-56" aria-label="Add worker">
+                    <SelectValue placeholder="Add worker (this receipt only)" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {addable.map((person) => (
+                      <SelectItem key={person.id} value={person.id}>
+                        {person.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : null}
               {totalPaisa !== null ? (
                 <p className="text-right text-[13px]">
                   Team earns <strong className="tabular-nums">{moneyText(totalPaisa / 100)}</strong>
@@ -399,25 +554,8 @@ export function ReceiveDialog({ issue, onOpenChange }: { issue: IssueDetail; onO
                 </p>
               ) : null}
               {errors.split ? <p className="text-xs text-destructive">{errors.split}</p> : null}
-            </fieldset>
-          )}
-
-          <DialogFooter className="items-center sm:justify-between">
-            <p className="text-[13px] text-muted-foreground" aria-live="polite">
-              {good + rework + reject > 0 ? `${pieces(good + rework + reject)} received` : null}
-            </p>
-            <div className="flex flex-col-reverse gap-2 sm:flex-row">
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={receive.isPending}>
-                {receive.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-                Record receipt
-              </Button>
-            </div>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+          </div>
+          </FormSection>
+    </FormDialog>
   );
 }

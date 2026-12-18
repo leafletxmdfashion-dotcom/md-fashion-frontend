@@ -27,6 +27,11 @@ export interface Impact {
   chainEffects: string[];
   chainToken: string;
   canUndoChain: boolean;
+  /**
+   * Set when the record belongs to an ended season: it is corrected by a posting dated today in
+   * the open season (null: none is open), never by rewriting the closed one.
+   */
+  seasonCorrection: { season: string; openSeason: string | null; allowed: boolean } | null;
 }
 
 export const correctionKeys = {

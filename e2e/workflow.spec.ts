@@ -41,7 +41,7 @@ test("admin runs a lot from cutting to dispatch and pays the people", async ({ p
   test.setTimeout(240_000);
   await signIn(page, "owner@garment.test");
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kathmandu" }).format(new Date());
 
   await api(page, "/api/v1/fabrics/inwards", {
     fabricName: "Flow Denim",
@@ -127,7 +127,7 @@ test("admin runs a lot from cutting to dispatch and pays the people", async ({ p
 
   await issueForm.getByLabel("Lot").click();
   await page.getByRole("option", { name: /FL-1/ }).click();
-  await issueForm.getByLabel("Jogadi team").click();
+  await issueForm.getByLabel("Saved team or workers").click();
   await page.getByRole("option", { name: /Ram Jogadi/ }).click();
   await issueForm.getByLabel("Rate per piece").fill("10");
   await expect(issueForm.getByLabel("Issue Size M")).toBeVisible();

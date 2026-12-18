@@ -60,7 +60,7 @@ export function UndoChainDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !undo.isPending && onOpenChange(open)}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <div className="flex items-start gap-3">
             <span className="grid size-9 shrink-0 place-items-center rounded-full bg-destructive-soft text-destructive">

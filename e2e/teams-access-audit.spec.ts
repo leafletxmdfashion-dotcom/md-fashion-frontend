@@ -80,6 +80,68 @@ test("an owner makes a packing team on the Teams page", async ({ page }) => {
   await edit.getByRole("button", { name: "Cancel" }).click();
 });
 
+test("staff can be archived and restored in Jogadi, or removed from the team", async ({ page }) => {
+  await signIn(page, "owner@garment.test");
+  const memberIds = [];
+  for (const name of ["Bina Roster", "Dawa Roster"]) {
+    const { karigar } = await api(page, "/api/v1/karigars", { name, category: "KARIGAR", payMode: "PER_PIECE" });
+    memberIds.push(karigar!.id);
+  }
+  await api(page, "/api/v1/teams", {
+    name: "Roster Jogadi",
+    members: memberIds.map((karigarId) => ({ karigarId })),
+  });
+
+  // Bina's row on the Active or Archived staff list.
+  const staffRow = async (list: "active" | "archived") => {
+    await page.goto(list === "archived" ? "/karigar?roster=archived" : "/karigar");
+    await page.getByRole("searchbox", { name: "Search staff and karigars" }).fill("Bina Roster");
+    return page.getByRole("row", { name: /Bina Roster/ });
+  };
+  const rowAction = async (list: "active" | "archived", name: RegExp) => {
+    const row = await staffRow(list);
+    await row.getByRole("button", { name: "Row actions" }).click();
+    await page.getByRole("menuitem", { name }).click();
+    await expect(row).toBeHidden();
+  };
+  const openTeam = async () => {
+    await page.goto("/teams");
+    await page.getByRole("button", { name: "Edit Roster Jogadi" }).click();
+    return page.getByRole("dialog", { name: "Edit Roster Jogadi" });
+  };
+
+  await rowAction("active", /^Archive/);
+  await expect(await staffRow("archived")).toContainText(/Archived|Inactive/);
+
+  let edit = await openTeam();
+  const bina = edit.getByRole("listitem").filter({ hasText: "Bina Roster" });
+  await expect(bina).toContainText("Inactive");
+  const picker = edit.getByRole("combobox", { name: "Add a member" });
+  await edit.getByRole("button", { name: "Remove Bina Roster" }).click();
+  await picker.fill("Bina Roster");
+  await expect(page.getByText("No karigar found.")).toBeVisible();
+  await picker.press("Escape");
+  await edit.getByRole("button", { name: "Cancel" }).click();
+
+  await rowAction("archived", /^Restore/);
+  await expect(await staffRow("active")).toBeVisible();
+
+  edit = await openTeam();
+  await expect(edit.getByRole("listitem").filter({ hasText: "Bina Roster" })).toBeVisible();
+  await expect(edit.getByRole("listitem").filter({ hasText: "Bina Roster" })).not.toContainText("Inactive");
+  await edit.getByRole("button", { name: "Remove Bina Roster" }).click();
+  await edit.getByRole("button", { name: "Remove Dawa Roster" }).click();
+  await edit.getByRole("button", { name: "Save changes" }).click();
+  await expect(edit).toBeHidden();
+  const card = page.getByRole("main").getByRole("listitem").filter({ hasText: "Roster Jogadi" });
+  await expect(card).toContainText("No active members");
+
+  edit = await openTeam();
+  await expect(edit.getByRole("button", { name: /^Remove/ })).toHaveCount(0);
+  await edit.getByRole("button", { name: "Cancel" }).click();
+  await expect(await staffRow("active")).toContainText("Active");
+});
+
 test("an owner gives staff one extra right, it applies at once, and taking it back restores the role", async ({
   page,
   browser,
@@ -174,7 +236,7 @@ test("the dashboard shows the flow, where pieces are, and follows the period fil
   await signIn(page, "owner@garment.test");
 
   // Something cut today, so the flow has numbers (this spec may run on its own).
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kathmandu" }).format(new Date());
   const fabric = (
     (await api(page, "/api/v1/fabrics/inwards", {
       fabricName: "Dash Jersey",

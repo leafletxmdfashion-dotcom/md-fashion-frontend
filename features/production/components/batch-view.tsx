@@ -6,101 +6,41 @@ import {
   CalendarDays,
   Calculator,
   Layers,
-  Loader2,
   MoveHorizontal,
   NotebookPen,
+  Recycle,
   Ruler,
+  Pencil,
   Shirt,
+  Trash2,
   Undo2,
   UserRound,
   Weight,
 } from "lucide-react";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { DeleteDialog } from "@/components/corrections/delete-dialog";
 import { ActivityPanel, DetailBanner, DetailPage } from "@/components/detail/detail-page";
 import { PanelTable } from "@/components/detail/panel-table";
 import { DetailList, DetailRow, InfoCard, InfoCards } from "@/components/detail-list";
-import { Field } from "@/components/form/field";
-import { FormAlert } from "@/components/form/form-alert";
 import { ActionMenu } from "@/components/row-menu";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Textarea } from "@/components/ui/textarea";
 import { useCurrentUser } from "@/features/auth/hooks/use-current-user";
 import { hasPermission } from "@/features/auth/lib/permissions";
 import { formatDate } from "@/features/fabric/lib/format";
 import { Equation, Panel, Pill } from "@/features/seasons/season-ui";
-import { useSingleSubmit } from "@/hooks/use-single-submit";
-import { ApiError } from "@/lib/api-client";
 import { formatDateTime } from "@/lib/dates";
 
-import { useReverseBatch } from "../hooks/use-production";
+import { useDeleteCutting } from "../hooks/use-production";
 import { BATCH_STATUS, cutNumber, kgText, lengthText, LOT_STATUS, moneyText } from "../lib/format";
 import type { Batch } from "../types/production.types";
+import { ButtonLink } from "./form-parts";
 
 const BACK = { href: "/cutting", label: "Back to cutting" };
-
-function ReverseForm({ batch, onDone }: { batch: Batch; onDone: () => void }) {
-  const reverse = useReverseBatch();
-  const [reason, setReason] = useState("");
-  const error = reverse.error instanceof ApiError ? reverse.error : null;
-
-  const single = useSingleSubmit();
-  const submit = () =>
-    single((release) =>
-      reverse.mutate(
-        { id: batch.id, reason: reason.trim() },
-        {
-          onSuccess: () => {
-            toast.success(`${cutNumber(batch.number)} reversed. Fabric is back in the store.`);
-            onDone();
-          },
-          onSettled: release,
-        },
-      ),
-    );
-
-  return (
-    <div className="grid gap-3 rounded-xl border border-destructive/30 bg-card p-4 shadow-xs sm:p-5">
-      <p className="text-[13px]">
-        Reversing keeps this batch on record and posts linked reversals: consumed and wasted fabric go back to the store
-        with everything still in cutting, fabric cost and the cutting master&apos;s earning are reversed, and its cut
-        pieces are withdrawn. It is blocked if any piece has gone on to stitching.
-      </p>
-      {error && error.code !== "VALIDATION_ERROR" ? <FormAlert>{error.message}</FormAlert> : null}
-      <Field
-        id="reverse-reason"
-        label="Reason"
-        error={error?.code === "VALIDATION_ERROR" ? error.details?.reason?.[0] : undefined}
-      >
-        <Textarea
-          id="reverse-reason"
-          rows={2}
-          autoFocus
-          value={reason}
-          onChange={(event) => setReason(event.target.value)}
-          placeholder="Wrong Pala weight was used"
-        />
-      </Field>
-      <div className="flex justify-end gap-2">
-        <Button variant="outline" size="sm" onClick={onDone}>
-          Keep batch
-        </Button>
-        <Button
-          variant="destructive"
-          size="sm"
-          disabled={reason.trim().length < 3 || reverse.isPending}
-          onClick={submit}
-        >
-          {reverse.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-          Reverse cutting
-        </Button>
-      </div>
-    </div>
-  );
-}
 
 /**
  * A cutting that can no longer be edited (finalized or reversed), or one the user may only view:
@@ -108,14 +48,20 @@ function ReverseForm({ batch, onDone }: { batch: Batch; onDone: () => void }) {
  */
 export function BatchView({ batch }: { batch: Batch }) {
   const { data: user } = useCurrentUser();
-  const [reversing, setReversing] = useState(false);
-  const canReverse = hasPermission(user, "cutting.reverse") && batch.status === "FINALIZED";
+  const [deleting, setDeleting] = useState(false);
+  const remove = useDeleteCutting();
+  const queryClient = useQueryClient();
+  // Edit & delete, or Fix own entries (the server checks whose entry it is).
+  const canDelete =
+    (hasPermission(user, "cutting.reverse") || hasPermission(user, "corrections.self")) && batch.status === "FINALIZED";
   const canCost = hasPermission(user, "costing.view");
   const number = cutNumber(batch.number);
   const { lot, posted, costs, marker } = batch;
   const unit = lot.fabric.unit;
   const kg = (value: string | null | undefined) => kgText(value, unit);
   const forStitching = batch.outputs.reduce((sum, output) => sum + output.available, 0);
+  // Cut from wastage: counted pieces only. No Thaan, Pala or store movement to show or edit.
+  const fromWastage = batch.origin === "WASTAGE";
 
   return (
     <DetailPage
@@ -130,10 +76,16 @@ export function BatchView({ batch }: { batch: Batch }) {
       subtitle={`Lot ${lot.lotNumber} · ${lot.article.name} · ${lot.fabric.name}`}
       actions={
         <>
-          {canReverse && !reversing ? (
-            <Button variant="outline" onClick={() => setReversing(true)}>
-              <Undo2 aria-hidden />
-              Reverse cutting
+          {canDelete && !fromWastage && lot.status === "ACTIVE" && hasPermission(user, "production.manage") ? (
+            <ButtonLink href={`/cutting/${batch.id}?edit=1`} variant="outline">
+              <Pencil aria-hidden />
+              Edit
+            </ButtonLink>
+          ) : null}
+          {canDelete ? (
+            <Button variant="outline" onClick={() => setDeleting(true)}>
+              <Trash2 aria-hidden />
+              Delete cutting
             </Button>
           ) : null}
           <ActionMenu
@@ -158,10 +110,16 @@ export function BatchView({ batch }: { batch: Batch }) {
         </>
       }
       banner={
-        reversing ? (
-          <ReverseForm batch={batch} onDone={() => setReversing(false)} />
+        batch.replacedById ? (
+          <DetailBanner tone="info" icon={Undo2} title="This is an earlier version of this cutting">
+            It was edited{batch.reversal?.by ? ` by ${batch.reversal.by}` : ""}
+            {batch.reversal ? ` on ${formatDateTime(batch.reversal.at)}` : ""}.{" "}
+            <Link href={`/cutting/${batch.replacedById}`} className="font-medium underline">
+              Open the current {number}
+            </Link>
+          </DetailBanner>
         ) : batch.reversal ? (
-          <DetailBanner tone="danger" icon={Undo2} title="This cutting was reversed">
+          <DetailBanner tone="danger" icon={Undo2} title="This cutting was deleted">
             {formatDateTime(batch.reversal.at)}
             {batch.reversal.by ? ` by ${batch.reversal.by}` : ""} · {batch.reversal.reason}. Its fabric went back to the
             store and its pieces were withdrawn.
@@ -208,6 +166,24 @@ export function BatchView({ batch }: { batch: Batch }) {
             </DetailList>
           </Panel>
           <ActivityPanel kind="cuttingBatch" id={batch.id} />
+          {deleting ? (
+            <DeleteDialog
+              kind="cutting-batch"
+              id={batch.id}
+              title={`Delete cutting ${number}?`}
+              confirmLabel="Delete cutting"
+              onOpenChange={(open) => (open ? undefined : setDeleting(false))}
+              onDelete={async (reason, season) => {
+                await remove.mutateAsync({ id: batch.id, reason, ...season });
+                toast.success(fromWastage ? `${number} deleted.` : `${number} deleted. Its fabric is back in the store.`);
+                setDeleting(false);
+              }}
+              onUndone={(count) => {
+                toast.success(`${number} and ${count - 1} linked entries deleted.`);
+                void queryClient.invalidateQueries();
+              }}
+            />
+          ) : null}
         </>
       }
     >
@@ -219,6 +195,18 @@ export function BatchView({ batch }: { batch: Batch }) {
           <InfoCard icon={Shirt} label="Item / design" hint={<span className="font-mono">{lot.article.code}</span>}>
             {lot.article.name}
           </InfoCard>
+          {fromWastage ? (
+            <InfoCard icon={Recycle} label="Cut from wastage" hint="No fabric taken from the store" wide>
+              {batch.wastageSource?.batch ? (
+                <Link href={`/cutting/${batch.wastageSource.batch.id}`} className="underline-offset-4 hover:underline">
+                  {batch.wastageSource.label}
+                  <ArrowUpRight aria-hidden className="ml-1 inline size-3.5 align-[-2px] text-muted-foreground" />
+                </Link>
+              ) : (
+                (batch.wastageSource?.label ?? lot.fabric.name)
+              )}
+            </InfoCard>
+          ) : null}
           <InfoCard icon={Layers} label="Fabric" hint={<span className="font-mono">{lot.fabric.code}</span>}>
             <Link
               href={`/fabric/${lot.fabric.id}`}
@@ -234,18 +222,20 @@ export function BatchView({ batch }: { batch: Batch }) {
           <InfoCard icon={CalendarDays} label="Cutting date">
             {formatDate(batch.cuttingDate)}
           </InfoCard>
-          <InfoCard
-            icon={Weight}
-            label={unit === "METER" ? "Pala length" : "Pala weight"}
-            hint={[
-              marker.weightSource === "MEASURED" ? "Measured" : "Calculated",
-              marker.palaAltValue ? `also ${kgText(marker.palaAltValue, unit === "METER" ? "KG" : "METER")}` : null,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          >
-            {kg(marker.activePalaKg)}
-          </InfoCard>
+          {fromWastage ? null : (
+            <InfoCard
+              icon={Weight}
+              label={unit === "METER" ? "Pala length" : "Pala weight"}
+              hint={[
+                marker.weightSource === "MEASURED" ? "Measured" : "Calculated",
+                marker.palaAltValue ? `also ${kgText(marker.palaAltValue, unit === "METER" ? "KG" : "METER")}` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            >
+              {kg(marker.activePalaKg)}
+            </InfoCard>
+          )}
           {marker.widthM ? (
             <InfoCard icon={MoveHorizontal} label="Panaha">
               {lengthText(marker.widthM, marker.widthUnit)}
@@ -264,7 +254,7 @@ export function BatchView({ batch }: { batch: Batch }) {
         </InfoCards>
       </Panel>
 
-      {posted ? (
+      {posted && !fromWastage ? (
         <Panel
           id="cutting-reconciliation"
           title="Material reconciliation"
@@ -295,7 +285,7 @@ export function BatchView({ batch }: { batch: Batch }) {
       ) : null}
 
       {batch.outputs.length > 0 ? <PiecesPanel batch={batch} /> : null}
-      <ThaanPanel batch={batch} />
+      {fromWastage ? null : <ThaanPanel batch={batch} />}
     </DetailPage>
   );
 }
@@ -314,23 +304,26 @@ function PiecesPanel({ batch }: { batch: Batch }) {
   return (
     <Panel id="cutting-pieces" title="Cut pieces by colour and size">
       <PanelTable>
-        <Table className="min-w-[28rem]">
+        <Table>
           <TableHeader>
             <TableRow>
               <TableHead>Colour</TableHead>
+              {/* Takes the spare width, so the figures stay together on a wide screen. */}
+              <TableHead aria-hidden className="w-full" />
               {sizes.map((size) => (
-                <TableHead key={size} className="text-right">
+                <TableHead key={size} className="min-w-14 text-right">
                   {size}
                 </TableHead>
               ))}
-              <TableHead className="text-right">Total</TableHead>
-              <TableHead className="text-right">For stitching</TableHead>
+              <TableHead className="min-w-16 text-right">Total</TableHead>
+              <TableHead className="text-right whitespace-nowrap">For stitching</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {colours.map((colour) => (
               <TableRow key={colour}>
-                <TableCell className="font-medium">{colour}</TableCell>
+                <TableCell className="font-medium whitespace-nowrap">{colour}</TableCell>
+                <TableCell aria-hidden />
                 {sizes.map((size) => (
                   <TableCell key={size} className="text-right tabular-nums">
                     {count(colour, size, "accepted")}
@@ -347,6 +340,7 @@ function PiecesPanel({ batch }: { batch: Batch }) {
             <TableFooter>
               <TableRow>
                 <TableCell className="font-semibold">Total</TableCell>
+                <TableCell aria-hidden />
                 {sizes.map((size) => (
                   <TableCell key={size} className="text-right font-semibold tabular-nums">
                     {count(null, size, "accepted")}
